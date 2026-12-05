@@ -6,8 +6,8 @@ android {
         applicationId 'com.zay.emulator'
         minSdk 24
         targetSdk 34
-        versionCode 13
-        versionName '13'
+        versionCode 14
+        versionName '14'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
     signingConfigs {
@@ -22,4 +22,8 @@ android {
 dependencies {
     implementation 'com.github.Swordfish90:LibretroDroid:0.14.0'
     implementation 'androidx.activity:activity-ktx:1.8.2'
+    // Archive support: 7z (commons-compress with xz) and RAR up to version 4 (junrar)
+    implementation 'org.apache.commons:commons-compress:1.21'
+    implementation 'org.tukaani:xz:1.9'
+    implementation 'com.github.junrar:junrar:7.5.5'
 }

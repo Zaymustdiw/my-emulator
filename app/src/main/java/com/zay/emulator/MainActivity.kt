@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private fun favourite(rom: File) = library.getBoolean("fav.${rom.name}", false)
     private lateinit var content: LinearLayout
     private lateinit var indicator: View
+    private val files = FilesPage(this)
     private var list: LinearLayout? = null
     private var tab = 0
     private var query = ""
@@ -79,7 +80,7 @@ class MainActivity : ComponentActivity() {
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     private fun navBar(): View {
-        val names = listOf("Home", "Settings", "About")
+        val names = listOf("Home", "Files", "Settings", "About")
         val frame = FrameLayout(this).apply { background = pill(CARD, 32); setPadding(dp(8), dp(8), dp(8), dp(8)) }
         indicator = View(this).apply { background = pill(LINE, 24) }
         frame.addView(indicator, FrameLayout.LayoutParams(0, dp(48)))
@@ -115,10 +116,12 @@ class MainActivity : ComponentActivity() {
     private fun show(index: Int) {
         tab = index
         list = null
+        files.hide()
         content.removeAllViews()
         when (index) {
             0 -> home()
-            1 -> settingsPage()
+            1 -> files.show(content)
+            2 -> settingsPage()
             else -> about()
         }
         content.enter()
@@ -235,7 +238,7 @@ class MainActivity : ComponentActivity() {
                 "To drag them, open a game and choose Menu, then Edit layout.", 12f, MUTED))
             addView(label("Restore default layout", 13f, ACCENT).apply {
                 setPadding(0, dp(10), 0, 0)
-                tap { layouts.edit().clear().apply(); show(1) }
+                tap { layouts.edit().clear().apply(); show(2) }
             })
         }
         val page = column()
