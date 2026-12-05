@@ -2,6 +2,7 @@ package com.zay.emulator
 
 import android.app.AlertDialog
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.view.View
 import android.opengl.GLSurfaceView
 import android.os.Bundle
@@ -29,13 +30,10 @@ class GameActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         name = intent.getStringExtra("rom") ?: return finish()
         loadTheme()
-        val landscape = setting("orientation") == "Landscape"
-        requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        if (on("fullscreen")) {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        requestedOrientation = when (setting("orientation")) {
+            "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "Portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
 
         val data = GLRetroViewData(this).apply {
@@ -119,19 +117,14 @@ class GameActivity : ComponentActivity() {
         cancelEditing = { pad.cancelEdit(); finishEditing("Changes discarded") }
         val bars = FrameLayout(this).apply { addView(bar); addView(editBar) }
 
-        val root: View = if (landscape) FrameLayout(this).apply {
-            setBackgroundColor(BG)
+        // The game view is only resized on rotation, never moved, so the running game is not interrupted
+        val root = FrameLayout(this).apply {
+            background = AuroraDrawable(BG, ACCENT)
             addView(game, FrameLayout.LayoutParams(-1, -1))
             addView(pad, FrameLayout.LayoutParams(-1, -1))
-            addView(bars, FrameLayout.LayoutParams(dp(380), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        } else LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = AuroraDrawable(BG, ACCENT)
-            val share = when (setting("screenSize")) { "Small" -> 0.75f; "Large" -> 1.4f; else -> 1f }
-            addView(game, LinearLayout.LayoutParams(-1, 0, share))
-            addView(bars)
-            addView(pad, LinearLayout.LayoutParams(-1, 0, 1.1f))
+            addView(bars, FrameLayout.LayoutParams(-1, -2))
         }
+        root.addOnLayoutChangeListener { _, l, t, r, btm, _, _, _, _ -> root.post { arrange(r - l, btm - t, bars) } }
         setContentView(root)
 
         // Cheats can only be applied once the game is running
@@ -150,6 +143,54 @@ class GameActivity : ComponentActivity() {
                 if (pad.editing) cancelEditing() else menu()
             }
         })
+    }
+
+    private fun arrange(w: Int, h: Int, bars: View) {
+        if (w == 0 || h == 0) return
+        val wide = w > h
+        fun place(view: View, width: Int, height: Int, top: Int, gravity: Int) {
+            val p = view.layoutParams as FrameLayout.LayoutParams
+            if (p.width == width && p.height == height && p.topMargin == top && p.gravity == gravity) return
+            p.width = width
+            p.height = height
+            p.topMargin = top
+            p.gravity = gravity
+            view.layoutParams = p
+        }
+        val top = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        if (wide) {
+            place(game, w, h, 0, top)
+            place(pad, w, h, 0, top)
+            place(bars, minOf(dp(380), w), -2, 0, top)
+        } else {
+            val share = when (setting("screenSize")) { "Small" -> 0.75f; "Large" -> 1.4f; else -> 1f }
+            val barHeight = dp(56)
+            val gameHeight = ((h - barHeight) * share / (share + 1.1f)).toInt()
+            place(game, w, gameHeight, 0, top)
+            place(bars, w, barHeight, gameHeight, top)
+            place(pad, w, h - gameHeight - barHeight, gameHeight + barHeight, top)
+        }
+        systemBars(wide)
+    }
+
+    private fun systemBars(wide: Boolean) {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (wide || on("fullscreen"))
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        else View.SYSTEM_UI_FLAG_VISIBLE
+    }
+
+    // System bars come back after dialogs, so hide them again
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::game.isInitialized) {
+            systemBars(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::pad.isInitialized) pad.release()
     }
 
     private fun file(ext: String) = File(filesDir, "$name.$ext")

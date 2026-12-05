@@ -11,8 +11,8 @@ private val OFF_ON = listOf("Off", "On")
 val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
     "Display" to listOf(
         Opt("filter", "Screen filter", listOf("Default", "Sharp", "LCD", "CRT")),
-        Opt("orientation", "Orientation", listOf("Portrait", "Landscape")),
-        Opt("screenSize", "Game screen size (portrait)", listOf("Small", "Medium", "Large"), "Medium"),
+        Opt("orientation", "Orientation", listOf("Auto", "Portrait", "Landscape")),
+        Opt("screenSize", "Game screen size (portrait only)", listOf("Small", "Medium", "Large"), "Medium"),
         Opt("align", "Picture position", listOf("Center", "Top", "Bottom")),
         Opt("colors", "GBA colour correction", OFF_ON),
         Opt("blend", "Frame blending", OFF_ON, note = "Reduces flicker in some games"),
