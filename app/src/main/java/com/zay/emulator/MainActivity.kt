@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
             LinearLayout.LayoutParams(dp(logo), dp(logo)))
         header.addView(label("Lumière", if (wide) 18f else 26f, LIGHT),
             LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(if (wide) 8 else 14) })
-        header.addView(label("v$version", 12f, MUTED).apply {
+        header.addView(label("$version", 12f, MUTED).apply {
             background = pill(BG)
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })

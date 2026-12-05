@@ -384,6 +384,7 @@ class GameActivity : ComponentActivity() {
 
     fun toggleSound() {
         soundOn = !soundOn
+        prefs().edit().putString("sound", if (soundOn) "On" else "Off").apply()
         game.audioEnabled = soundOn && !(on("ffMute") && speed > 1)
     }
 

@@ -17,11 +17,7 @@ fun themedSwitch(context: android.content.Context, checked: Boolean, change: (Bo
 
 /** A row of pill choices that scrolls sideways when it does not fit. */
 fun android.content.Context.choiceRow(choices: List<String>, selected: String, pick: (String) -> Unit): View {
-    val row = LinearLayout(this)
-    val scroll = HorizontalScrollView(this).apply {
-        isHorizontalScrollBarEnabled = false
-        addView(row)
-    }
+    val row = FlowRow(this)
     val chips = mutableListOf<TextView>()
     fun paint(value: String) = chips.forEach {
         val on = it.text == value
@@ -31,15 +27,15 @@ fun android.content.Context.choiceRow(choices: List<String>, selected: String, p
     choices.forEach { choice ->
         val chip = label(choice, 13f).apply {
             gravity = Gravity.CENTER
-            minWidth = dp(52)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            minWidth = dp(48)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
         }
         chip.tap { paint(choice); pick(choice) }
         chips.add(chip)
-        row.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+        row.addView(chip)
     }
     paint(selected)
-    return scroll
+    return row
 }
 
 /** The settings list used by both the main menu and the in-game menu. */

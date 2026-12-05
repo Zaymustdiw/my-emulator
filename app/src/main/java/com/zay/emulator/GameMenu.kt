@@ -129,6 +129,11 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             "Cheats" -> cheatList()
             "Memory" -> memoryTab()
             "Settings" -> {
+                heading("Sound")
+                add(context.choiceRow(listOf("Sound on", "Muted"), if (activity.soundOn) "Sound on" else "Muted") {
+                    if ((it == "Sound on") != activity.soundOn) activity.toggleSound()
+                    main()
+                }, 12)
                 val library = context.getSharedPreferences("library", 0)
                 val own = library.getBoolean("own.${Profile.game}", false)
                 add(context.label("These settings and the button layout apply to", 12f, MUTED))
@@ -283,7 +288,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         background = context.pill(CARD)
         setPadding(0, dp(14), 0, dp(14))
         tap(onClick = onClick)
-        body.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        body.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
     }
 
     private fun cheatList() {

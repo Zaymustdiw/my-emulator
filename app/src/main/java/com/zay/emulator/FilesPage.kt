@@ -131,12 +131,7 @@ class FilesPage(private val activity: ComponentActivity) {
         tap(14, action)
     }
 
-    private fun strip(buttons: List<View>) = HorizontalScrollView(activity).apply {
-        isHorizontalScrollBarEnabled = false
-        val row = LinearLayout(activity)
-        buttons.forEach { row.addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) }) }
-        addView(row)
-    }
+    private fun strip(buttons: List<View>) = FlowRow(activity).apply { buttons.forEach { addView(it) } }
 
     private fun draw() {
         val into = host ?: return
