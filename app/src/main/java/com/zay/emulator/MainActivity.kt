@@ -3,6 +3,7 @@ package com.zay.emulator
 import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -10,6 +11,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.animation.OvershootInterpolator
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +21,8 @@ import java.util.zip.ZipInputStream
 class MainActivity : ComponentActivity() {
     private val roms by lazy { File(filesDir, "roms").apply { mkdirs() } }
     private var scrollY = 0
+    private var section = 0
+    private var chipX = 0
     private var drift: ValueAnimator? = null
 
     override fun onDestroy() {
@@ -47,6 +51,7 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = BG
         window.decorView.setBackgroundColor(BG)
         tab = savedInstanceState?.getInt("tab") ?: 0
+        section = savedInstanceState?.getInt("section") ?: 0
         val root = column().apply {
             background = AuroraDrawable(BG, ACCENT).also { if (ANIMATE) drift = it.animateDrift() }
             setPadding(dp(20), dp(20), dp(20), dp(14))
@@ -73,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab)
+        outState.putInt("section", section)
         super.onSaveInstanceState(outState)
     }
 
@@ -108,7 +114,13 @@ class MainActivity : ComponentActivity() {
 
     private fun slide(animated: Boolean) {
         val x = (tab * indicator.layoutParams.width).toFloat()
-        if (animated) indicator.animate().translationX(x).setDuration(260).start() else indicator.translationX = x
+        if (!animated || !ANIMATE) {
+            indicator.translationX = x
+            return
+        }
+        indicator.animate().translationX(x).scaleX(1.18f).scaleY(0.9f).setDuration(190).withEndAction {
+            indicator.animate().scaleX(1f).scaleY(1f).setInterpolator(OvershootInterpolator(3f)).setDuration(260).start()
+        }.start()
     }
 
     private fun show(index: Int) {
@@ -181,7 +193,7 @@ class MainActivity : ComponentActivity() {
                     addView(label((if (favourite(rom)) "Favourite  |  " else "") + "GBA  |  %.1f MB  |  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
                 addView(label("Play", 13f, ACCENT))
-                tap {
+                tap(20) {
                     rom.setLastModified(System.currentTimeMillis())
                     startActivity(Intent(context, GameActivity::class.java).putExtra("rom", rom.name))
                     @Suppress("DEPRECATION")
@@ -217,22 +229,47 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun settingsPage() {
-        val page = column()
-        val scroll = ScrollView(this).apply { addView(page) }
-        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(12) })
-        SECTIONS.forEach { (section, options) ->
-            page.addView(label(section.uppercase(), 12f, ACCENT).apply {
-                letterSpacing = 0.12f
-                setPadding(dp(6), dp(10), 0, dp(8))
-            })
-            val group = column().apply { background = pill(CARD, 20) }
-            options.forEach { opt -> group.addView(settingRow(opt) { scrollY = scroll.scrollY; show(1) }) }
-            page.addView(group, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        content.addView(label("Settings", 22f, LIGHT).apply { setPadding(dp(4), 0, 0, dp(12)) })
+
+        // Category chips
+        val chips = LinearLayout(this)
+        val strip = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chips)
         }
-        page.addView(label("Reset all settings", 15f, LIGHT).apply {
+        SECTIONS.forEachIndexed { i, (name, _) ->
+            val selected = i == section
+            val chip = label(name, 13f, if (selected) BG else LIGHT).apply {
+                background = if (selected) rounded(ACCENT) else pill(CARD)
+                setPadding(dp(16), dp(9), dp(16), dp(9))
+                tap { if (section != i) { section = i; scrollY = 0; chipX = strip.scrollX; show(1) } }
+            }
+            chips.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+        }
+        content.addView(strip, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        strip.post { strip.scrollTo(chipX, 0) }
+
+        val page = column()
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(page)
+        }
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(12) })
+
+        val group = column().apply { background = pill(CARD, 20) }
+        SECTIONS[section].second.forEachIndexed { i, opt ->
+            if (i > 0) group.addView(View(this).apply { setBackgroundColor(LINE) },
+                LinearLayout.LayoutParams(-1, 1).apply { marginStart = dp(18); marginEnd = dp(18) })
+            val row = settingRow(opt) { scrollY = scroll.scrollY; chipX = strip.scrollX; show(1) }
+            group.addView(row)
+        }
+        page.addView(group)
+        page.addView(label("Game settings apply the next time you open a game.", 12f, MUTED).apply {
+            setPadding(dp(8), dp(12), dp(8), dp(18))
+        })
+        page.addView(label("Reset all settings", 14f, MUTED).apply {
             gravity = Gravity.CENTER
-            background = pill(CARD)
-            setPadding(0, dp(15), 0, dp(15))
+            setPadding(0, dp(14), 0, dp(14))
             tap {
                 AlertDialog.Builder(context).setTitle("Reset all settings?")
                     .setPositiveButton("Reset") { _, _ -> prefs().edit().clear().apply(); recreate() }
@@ -244,20 +281,42 @@ class MainActivity : ComponentActivity() {
 
     private fun settingRow(opt: Opt, changed: () -> Unit) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(18), dp(15), dp(18), dp(15))
+        minimumHeight = dp(68)
+        setPadding(dp(18), dp(12), dp(14), dp(12))
         addView(column().apply {
             addView(label(opt.title, 15f, LIGHT))
-            if (opt.note.isNotEmpty()) addView(label(opt.note, 12f, MUTED))
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (opt.note.isNotEmpty()) addView(label(opt.note, 12f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(12) })
+
+        fun save(value: String) {
+            prefs().edit().putString(opt.key, value).apply()
+            if (opt.key in listOf("accent", "black", "animations")) recreate()
+        }
         val value = setting(opt.key)
-        addView(label(value, 14f, if (value == "Off") MUTED else ACCENT), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
-        setOnClickListener {
-            AlertDialog.Builder(context).setTitle(opt.title)
-                .setSingleChoiceItems(opt.choices.toTypedArray(), opt.choices.indexOf(value)) { dialog, i ->
-                    prefs().edit().putString(opt.key, opt.choices[i]).apply()
-                    dialog.dismiss()
-                    if (opt.key in listOf("accent", "black", "animations")) recreate() else changed()
-                }.show()
+        if (opt.choices.size == 2 && "On" in opt.choices) {
+            val toggle = Switch(context).apply {
+                isChecked = value == "On"
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                thumbTintList = ColorStateList(states, intArrayOf(ACCENT, MUTED))
+                trackTintList = ColorStateList(states, intArrayOf(ACCENT, MUTED))
+                setOnCheckedChangeListener { _, checked -> save(if (checked) "On" else "Off") }
+            }
+            addView(toggle)
+            tap(20) { toggle.toggle() }
+        } else {
+            addView(label(value, 13f, ACCENT).apply {
+                background = pill(CARD, 12)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                maxWidth = dp(130)
+            })
+            tap(20) {
+                AlertDialog.Builder(context).setTitle(opt.title)
+                    .setSingleChoiceItems(opt.choices.toTypedArray(), opt.choices.indexOf(value)) { dialog, i ->
+                        save(opt.choices[i])
+                        dialog.dismiss()
+                        changed()
+                    }.show()
+            }
         }
     }
 

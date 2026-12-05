@@ -78,3 +78,58 @@ fun AuroraDrawable.animateDrift(): ValueAnimator = ValueAnimator.ofFloat(0f, 1f)
     addUpdateListener { drift = it.animatedValue as Float }
     start()
 }
+
+/** A pool of light that follows the finger across a glass surface, then fades with a passing sheen. */
+class TouchLight(private val corner: Float, private val color: Int) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var x = 0f
+    private var y = 0f
+    private var amount = 0f
+    private var sweep = 0f
+    private var fade: ValueAnimator? = null
+
+    fun moveTo(px: Float, py: Float) {
+        x = px
+        y = py
+        invalidateSelf()
+    }
+
+    fun show(on: Boolean) {
+        fade?.cancel()
+        val from = amount
+        fade = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (on) 160L else 520L
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                amount = from + ((if (on) 1f else 0f) - from) * t
+                sweep = if (on) 0f else t
+                invalidateSelf()
+            }
+            start()
+        }
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (amount <= 0.01f) return
+        val box = RectF(bounds)
+        val r = minOf(corner, box.height() / 2)
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(box, r, r, Path.Direction.CW) })
+        drawGlow(canvas, paint, x, y, maxOf(box.height() * 1.4f, box.width() * 0.4f), color, amount * 0.75f)
+        if (sweep > 0f) {
+            val at = box.width() * (sweep * 1.6f - 0.3f)
+            val band = box.width() * 0.22f
+            paint.shader = LinearGradient(at - band, 0f, at + band, box.height() * 0.5f,
+                intArrayOf(Color.TRANSPARENT, Color.argb((55 * amount).toInt(), 255, 255, 255), Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP)
+            canvas.drawRect(box, paint)
+            paint.shader = null
+        }
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}

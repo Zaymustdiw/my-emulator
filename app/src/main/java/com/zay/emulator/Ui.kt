@@ -44,16 +44,26 @@ val LINE = Color.parseColor("#24404B")
 fun Context.pill(color: Int, radius: Int = 24) =
     GlassDrawable(dp(radius).toFloat(), if (color == CARD || color == BG) Color.WHITE else color)
 
-/** Click handler with a small press-in animation. */
+/** Click handler with glass hover light and a springy lift. */
 @SuppressLint("ClickableViewAccessibility")
-fun View.tap(onClick: () -> Unit) {
+fun View.tap(corner: Int = 24, onClick: () -> Unit) {
     setOnClickListener { onClick() }
+    val light = TouchLight(context.dp(corner).toFloat(), ACCENT)
+    if (ANIMATE) foreground = light
     setOnTouchListener { v, e ->
+        if (!ANIMATE) return@setOnTouchListener false
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> if (ANIMATE) v.animate().scaleX(1.03f).scaleY(1.03f).translationZ(8f).alpha(0.82f)
-                .setDuration(140).start()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).translationZ(0f).alpha(1f)
-                .setInterpolator(OvershootInterpolator(3f)).setDuration(320).start()
+            MotionEvent.ACTION_DOWN -> {
+                light.moveTo(e.x, e.y)
+                light.show(true)
+                v.animate().scaleX(1.02f).scaleY(1.02f).setStartDelay(0).setDuration(140).start()
+            }
+            MotionEvent.ACTION_MOVE -> light.moveTo(e.x, e.y)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                light.show(false)
+                v.animate().scaleX(1f).scaleY(1f).setStartDelay(0)
+                    .setInterpolator(OvershootInterpolator(3f)).setDuration(320).start()
+            }
         }
         false
     }
