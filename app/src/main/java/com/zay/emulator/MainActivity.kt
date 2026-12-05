@@ -2,6 +2,9 @@ package com.zay.emulator
 
 import android.animation.ValueAnimator
 import android.app.AlertDialog
+import androidx.activity.OnBackPressedCallback
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -37,7 +40,141 @@ class MainActivity : ComponentActivity() {
         AutoBackup.setFolder(this, uri)
         Thread { AutoBackup.run(applicationContext); runOnUiThread { show(tab) } }.start()
     }
+    private val gamePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        GameFolder.setFolder(this, uri)
+        show(tab)
+        scanGames(true)
+    }
+    private var scanning = false
     private var coverFor: File? = null
+
+    /** Looks for new games in the chosen folder without holding up the screen. */
+    private fun scanGames(report: Boolean) {
+        if (scanning || GameFolder.folder(this) == null) return
+        scanning = true
+        Thread {
+            val added = GameFolder.scan(applicationContext)
+            runOnUiThread {
+                scanning = false
+                if (isDestroyed) return@runOnUiThread
+                if (added == null) toast("Could not read the games folder. Choose it again in Settings.")
+                else if (added > 0) toast(if (added == 1) "1 game added" else "$added games added")
+                else if (report) toast("No new games found")
+                if (added != null && added > 0) { refresh(); announce() }
+            }
+        }.start()
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private fun announce() {
+        val earned = Trophies.check(this)
+        if (earned.size == 1) toast("Trophy earned: ${earned[0].title}")
+        else if (earned.size > 1) toast("${earned.size} trophies earned")
+    }
+
+    /** Chosen art, else a real screenshot. A missing or all-black one gets the "yet to play" tile instead. */
+    private fun picture(rom: File): Bitmap? {
+        val file = coverOf(rom)
+        if (!file.exists()) return null
+        val image = BitmapFactory.decodeFile(file.path) ?: return null
+        if (file.name.endsWith(".art.png")) return image
+        val dots = Bitmap.createScaledBitmap(image, 8, 8, true)
+        val lit = (0 until 64).any {
+            val c = dots.getPixel(it % 8, it / 8)
+            maxOf(Color.red(c), Color.green(c), Color.blue(c)) > 24
+        }
+        return if (lit) image else null
+    }
+
+    private fun thumbnail(rom: File, large: Boolean): View {
+        picture(rom)?.let { image ->
+            return ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(image) }
+        }
+        val played = library.getLong("time.${rom.name}", 0) > 0 ||
+            filesDir.list()?.any { it.startsWith("${rom.name}.state") || it == "${rom.name}.srm" || it == "${rom.name}.quick" } == true
+        return column().apply {
+            gravity = Gravity.CENTER
+            background = pill(BG, 14)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_unplayed); setColorFilter(ACCENT) },
+                LinearLayout.LayoutParams(dp(if (large) 32 else 20), dp(if (large) 32 else 20)))
+            addView(label(if (played) "No preview yet" else "Yet to play or save", if (large) 11f else 8f, MUTED).apply {
+                gravity = Gravity.CENTER
+                if (large) setPadding(0, dp(8), 0, 0)
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun trophiesPage() {
+        list = null
+        trophiesOpen.isEnabled = true
+        content.removeAllViews()
+        announce()
+        val got = Trophies.ALL.count { Trophies.unlocked(this, it) }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(label("Trophies  $got/${Trophies.ALL.size}", 20f, LIGHT), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label("Back", 14f, ACCENT).apply {
+            background = pill(CARD)
+            setPadding(dp(18), dp(9), dp(18), dp(9))
+            tap { show(0) }
+        })
+        content.addView(top)
+        val rows = column()
+        Trophies.ALL.sortedByDescending { Trophies.unlocked(this, it) }.forEach { trophy ->
+            val done = Trophies.unlocked(this, trophy)
+            val now = if (done) trophy.goal else minOf(Trophies.value(this, trophy.stat), trophy.goal)
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = pill(if (done) ACCENT else CARD, 20)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+            }
+            row.addView(ImageView(this).apply { setImageResource(R.drawable.ic_trophy); setColorFilter(if (done) ACCENT else MUTED) },
+                LinearLayout.LayoutParams(dp(30), dp(30)))
+            row.addView(column().apply {
+                addView(label(trophy.title, 16f, if (done) LIGHT else MUTED))
+                addView(label(trophy.detail, 12f, MUTED))
+                addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 1000
+                    progress = (now * 1000 / trophy.goal).toInt()
+                    progressTintList = ColorStateList.valueOf(ACCENT)
+                }, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(6) })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14); marginEnd = dp(12) })
+            row.addView(label(if (done) "Earned" else "$now/${trophy.goal}", 12f, if (done) ACCENT else MUTED))
+            rows.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
+        content.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(rows) },
+            LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
+        content.enter()
+    }
+
+    private val trophiesOpen = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = show(0)
+    }
+
+    private fun folderCard() = column().apply {
+        val chosen = GameFolder.folder(context) != null
+        background = pill(CARD, 20)
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        addView(label("Games folder", 16f, LIGHT))
+        addView(label(if (chosen) "New games in your folder are added each time you open the app. Your files stay where they are; the app keeps its own copy."
+            else "Choose the folder that holds your .gba or .zip games and they are added automatically.", 12f, MUTED))
+        fun action(text: String, run: () -> Unit) = label(text, 13f, ACCENT).apply {
+            background = pill(CARD)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            tap { run() }
+        }
+        val actions = FlowRow(context)
+        actions.addView(action(if (chosen) "Change folder" else "Choose folder") { gamePicker.launch(null) })
+        if (chosen) {
+            actions.addView(action("Scan now") { GameFolder.forget(context); scanGames(true) })
+            actions.addView(action("Stop watching") { GameFolder.setFolder(context, null); show(tab) })
+        }
+        addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+    }
+
     private val coverPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val rom = coverFor
         if (uri == null || rom == null) return@registerForActivityResult
@@ -81,6 +218,7 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = BG
         window.decorView.setBackgroundColor(BG)
         tab = savedInstanceState?.getInt("tab") ?: listOf("Home", "Files", "Settings").indexOf(setting("startTab"))
+        onBackPressedDispatcher.addCallback(this, trophiesOpen)
         build()
     }
 
@@ -166,6 +304,8 @@ class MainActivity : ComponentActivity() {
         window.decorView.foreground = hover
         moveBackground()
         show(tab)
+        scanGames(false)
+        announce()
     }
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -180,7 +320,7 @@ class MainActivity : ComponentActivity() {
         names.forEachIndexed { i, name ->
             row.addView(label(name, 14f, LIGHT).apply {
                 gravity = Gravity.CENTER
-                tap { if (tab != i) { show(i); slide(true) } }
+                tap { if (tab != i || trophiesOpen.isEnabled) { show(i); slide(true) } }
             }, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         frame.addView(row)
@@ -203,7 +343,7 @@ class MainActivity : ComponentActivity() {
             rail.addView(label(name, 14f, LIGHT).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(16), 0, dp(16), 0)
-                setOnClickListener { if (tab != i) { show(i); paint() } }
+                setOnClickListener { if (tab != i || trophiesOpen.isEnabled) { show(i); paint() } }
             }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(4) })
         }
         paint()
@@ -224,6 +364,7 @@ class MainActivity : ComponentActivity() {
     private fun show(index: Int) {
         tab = index
         list = null
+        trophiesOpen.isEnabled = false
         files.hide()
         content.removeAllViews()
         when (index) {
@@ -260,6 +401,14 @@ class MainActivity : ComponentActivity() {
             background = pill(CARD)
             tap { pick() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) })
+        bar.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_trophy)
+            setColorFilter(LIGHT)
+            contentDescription = "Trophies"
+            background = pill(CARD)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            tap { trophiesPage() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) })
         content.addView(bar)
         val games = column()
         list = games
@@ -276,7 +425,11 @@ class MainActivity : ComponentActivity() {
         var all = roms.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
         if (setting("sort") == "Name") all = all.sortedBy { it.name.lowercase() }
         val pad = dp(if (setting("cards") == "Compact") 10 else 16)
-        if (all.isEmpty()) return target.addView(emptyCard())
+        if (all.isEmpty()) {
+            target.addView(emptyCard())
+            target.addView(folderCard(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            return
+        }
         val groups = all.map { group(it) }.filter { it.isNotEmpty() }.distinct().sorted()
         if (collection != "All" && collection !in groups) collection = "All"
         // "Continue playing" sits above the library
@@ -300,14 +453,7 @@ class MainActivity : ComponentActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 background = pill(CARD, 20)
                 setPadding(pad, pad, pad, pad)
-                val cover = coverOf(rom)
-                addView(if (cover.exists()) ImageView(context).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    setImageBitmap(BitmapFactory.decodeFile(cover.path))
-                } else label(title(rom).take(1).uppercase(), 22f, ACCENT).apply {
-                    gravity = Gravity.CENTER
-                    background = pill(BG, 14)
-                }, LinearLayout.LayoutParams(dp(64), dp(52)))
+                addView(thumbnail(rom, false), LinearLayout.LayoutParams(dp(64), dp(52)))
                 addView(column().apply {
                     addView(label(title(rom), 16f, LIGHT))
                     if (on("details")) addView(label((if (favourite(rom)) "Favourite  |  " else "") + "GBA  |  %.1f MB  |  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
@@ -330,14 +476,7 @@ class MainActivity : ComponentActivity() {
                 val cell = if (rom == null) View(this) else column().apply {
                     background = pill(CARD, 20)
                     setPadding(dp(10), dp(10), dp(10), dp(12))
-                    val cover = coverOf(rom)
-                    addView(if (cover.exists()) ImageView(context).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        setImageBitmap(BitmapFactory.decodeFile(cover.path))
-                    } else label(title(rom).take(1).uppercase(), 40f, ACCENT).apply {
-                        gravity = Gravity.CENTER
-                        background = pill(BG, 14)
-                    }, LinearLayout.LayoutParams(-1, dp(110)))
+                    addView(thumbnail(rom, true), LinearLayout.LayoutParams(-1, dp(110)))
                     addView(label(title(rom), 14f, LIGHT).apply { maxLines = 2; setLines(2); setPadding(0, dp(8), 0, 0) })
                     tap(20) { play(rom) }
                     setOnLongClickListener { options(rom); true }
@@ -388,6 +527,7 @@ class MainActivity : ComponentActivity() {
             })
         }
         val page = column()
+        page.addView(folderCard(), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         page.addView(studio, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         page.addView(view)
         val scroll = ScrollView(this).apply {

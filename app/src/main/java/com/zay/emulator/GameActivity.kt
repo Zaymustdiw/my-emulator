@@ -62,6 +62,7 @@ class GameActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         name = intent.getStringExtra("rom") ?: return finish()
+        if (savedInstanceState == null) Trophies.count(this, "sessions")
         Profile.game = name
         loadTheme()
         applyOrientation()
@@ -196,6 +197,8 @@ class GameActivity : ComponentActivity() {
             frames = 0
             if (running) {
                 seconds++
+                // A picture now and then, so the library has a preview even if the menu is never opened
+                if (seconds % 60 == 15) capture {}
                 val every = setting("autoEvery").substringBefore(' ').toIntOrNull()
                 if (on("rewind")) readState { state ->
                     history.addLast(state)
@@ -220,6 +223,7 @@ class GameActivity : ComponentActivity() {
         var state = history.removeLast()
         repeat(steps - 1) { if (history.isNotEmpty()) state = history.removeLast() }
         game.unserializeState(state)
+        Trophies.count(this, "rewinds")
     }
 
     /** Applies a setting changed from the in-game menu. */
@@ -349,11 +353,13 @@ class GameActivity : ComponentActivity() {
             val small = Bitmap.createScaledBitmap(shot, 240, maxOf(1, 240 * shot.height / shot.width), true)
             picture.outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+        Trophies.count(this, "saves")
         toast("State saved")
     }
 
     fun loadState(source: File) {
         val ok = runCatching { game.unserializeState(source.readBytes()) }.getOrDefault(false)
+        if (ok) Trophies.count(this, "loads")
         toast(if (ok) "State loaded" else "Load failed")
     }
 
@@ -372,10 +378,11 @@ class GameActivity : ComponentActivity() {
             } else {
                 File(getExternalFilesDir(null), title).outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
-        }.fold({ toast("Screenshot saved") }, { toast("Screenshot failed") })
+        }.fold({ Trophies.count(this, "shots"); toast("Screenshot saved") }, { toast("Screenshot failed") })
     }
 
     fun applySpeed(value: Int) {
+        if (value > 1 && speed == 1) Trophies.count(this, "fast")
         speed = value
         game.frameSpeed = value
         game.audioEnabled = soundOn && !(on("ffMute") && value > 1)
@@ -404,6 +411,7 @@ class GameActivity : ComponentActivity() {
     fun applyCheats() {
         if (isDestroyed) return
         val enabled = cheats.load().filter { it.enabled }
+        if (enabled.isNotEmpty()) Trophies.count(this, "cheats")
         game.queueEvent {
             runCatching {
                 LibretroDroid.resetCheat()
