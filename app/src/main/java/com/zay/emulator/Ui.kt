@@ -9,9 +9,19 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.widget.TextView
 
-val BG = Color.parseColor("#0D0D12")
-val CARD = Color.parseColor("#1B1C25")
-val ACCENT = Color.parseColor("#E0A95A")
+var BG = Color.parseColor("#0D0D12")
+var CARD = Color.parseColor("#1B1C25")
+var ACCENT = Color.parseColor("#E0A95A")
+var ANIMATE = true
+
+fun Context.loadTheme() {
+    BG = if (on("black")) Color.BLACK else Color.parseColor("#0D0D12")
+    CARD = Color.parseColor(if (on("black")) "#111116" else "#1B1C25")
+    ACCENT = Color.parseColor(when (setting("accent")) {
+        "Violet" -> "#9B85FF"; "Mint" -> "#5FD6A8"; "Rose" -> "#F0849C"; "Sky" -> "#6CBDF5"; else -> "#E0A95A"
+    })
+    ANIMATE = on("animations")
+}
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -51,6 +61,7 @@ fun View.tap(onClick: () -> Unit) {
 
 /** Fade and slide up into place. */
 fun View.enter(order: Int = 0) {
+    if (!ANIMATE) return
     alpha = 0f
     translationY = context.dp(18).toFloat()
     animate().alpha(1f).translationY(0f).setStartDelay(order * 45L).setDuration(320)

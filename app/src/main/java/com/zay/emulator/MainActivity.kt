@@ -16,7 +16,7 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val roms by lazy { File(filesDir, "roms").apply { mkdirs() } }
-    private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    private var scrollY = 0
     private lateinit var content: LinearLayout
     private lateinit var indicator: View
     private var list: LinearLayout? = null
@@ -31,6 +31,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadTheme()
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
+        window.decorView.setBackgroundColor(BG)
+        tab = savedInstanceState?.getInt("tab") ?: 0
         val root = column().apply {
             setBackgroundColor(BG)
             setPadding(dp(20), dp(20), dp(20), dp(14))
@@ -55,6 +60,11 @@ class MainActivity : ComponentActivity() {
         header.enter()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("tab", tab)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onResume() {
         super.onResume()
         show(tab)
@@ -63,7 +73,7 @@ class MainActivity : ComponentActivity() {
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     private fun navBar(): View {
-        val names = listOf("Home", "Controls", "About")
+        val names = listOf("Home", "Settings", "About")
         val frame = FrameLayout(this).apply { background = pill(CARD, 32); setPadding(dp(8), dp(8), dp(8), dp(8)) }
         indicator = View(this).apply { background = pill(LINE, 24) }
         frame.addView(indicator, FrameLayout.LayoutParams(0, dp(48)))
@@ -96,19 +106,22 @@ class MainActivity : ComponentActivity() {
         content.removeAllViews()
         when (index) {
             0 -> home()
-            1 -> controls()
+            1 -> settingsPage()
             else -> about()
         }
         content.enter()
     }
 
     private fun home() {
-        val bar = LinearLayout(this)
+        val bar = LinearLayout(this).apply { isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
         bar.addView(EditText(this).apply {
             hint = "Search games"
             setText(query)
             textSize = 15f
             isSingleLine = true
+            gravity = Gravity.CENTER_VERTICAL
+            includeFontPadding = false
+            minHeight = 0
             setTextColor(LIGHT)
             setHintTextColor(MUTED)
             background = pill(CARD)
@@ -137,16 +150,26 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         val target = list ?: return
         target.removeAllViews()
-        val all = roms.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
+        var all = roms.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
+        if (setting("sort") == "Name") all = all.sortedBy { it.name.lowercase() }
+        val pad = dp(if (setting("cards") == "Compact") 10 else 16)
         if (all.isEmpty()) return target.addView(emptyCard())
         val games = all.filter { it.nameWithoutExtension.contains(query, true) }
         if (games.isEmpty()) target.addView(label("No matching games", 15f, MUTED))
         games.forEachIndexed { i, rom ->
-            val card = column().apply {
+            val card = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
                 background = pill(CARD, 20)
-                setPadding(dp(20), dp(16), dp(20), dp(16))
-                addView(label(rom.nameWithoutExtension, 17f, LIGHT))
-                addView(label("Game Boy Advance", 12f, MUTED))
+                setPadding(pad, pad, pad, pad)
+                addView(label(rom.name.take(1).uppercase(), 22f, ACCENT).apply {
+                    gravity = Gravity.CENTER
+                    background = pill(BG, 14)
+                }, LinearLayout.LayoutParams(dp(52), dp(52)))
+                addView(column().apply {
+                    addView(label(rom.nameWithoutExtension, 16f, LIGHT))
+                    addView(label("Game Boy Advance  •  %.1f MB".format(rom.length() / 1048576f), 12f, MUTED))
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
+                addView(label("▶", 14f, ACCENT))
                 tap {
                     rom.setLastModified(System.currentTimeMillis())
                     startActivity(Intent(context, GameActivity::class.java).putExtra("rom", rom.name))
@@ -182,11 +205,49 @@ class MainActivity : ComponentActivity() {
         content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
-    private fun controls() {
-        val on = settings.getBoolean("haptics", true)
-        card("Vibration: " + if (on) "On" else "Off", "Tap to change. Also follows your phone's vibration settings.")
-            .tap { settings.edit().putBoolean("haptics", !on).apply(); show(1) }
-        card("In game", "Slide across the pad for directions and diagonals. Tap Menu or Back to save, load or use cheats.")
+    private fun settingsPage() {
+        val page = column()
+        val scroll = ScrollView(this).apply { addView(page) }
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(12) })
+        SECTIONS.forEach { (section, options) ->
+            page.addView(label(section.uppercase(), 12f, ACCENT).apply {
+                letterSpacing = 0.12f
+                setPadding(dp(6), dp(10), 0, dp(8))
+            })
+            val group = column().apply { background = pill(CARD, 20) }
+            options.forEach { opt -> group.addView(settingRow(opt) { scrollY = scroll.scrollY; show(1) }) }
+            page.addView(group, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
+        page.addView(label("Reset all settings", 15f, LIGHT).apply {
+            gravity = Gravity.CENTER
+            background = pill(CARD)
+            setPadding(0, dp(15), 0, dp(15))
+            tap {
+                AlertDialog.Builder(context).setTitle("Reset all settings?")
+                    .setPositiveButton("Reset") { _, _ -> prefs().edit().clear().apply(); recreate() }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        })
+        scroll.post { scroll.scrollTo(0, scrollY) }
+    }
+
+    private fun settingRow(opt: Opt, changed: () -> Unit) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(18), dp(15), dp(18), dp(15))
+        addView(column().apply {
+            addView(label(opt.title, 15f, LIGHT))
+            if (opt.note.isNotEmpty()) addView(label(opt.note, 12f, MUTED))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val value = setting(opt.key)
+        addView(label(value, 14f, if (value == "Off") MUTED else ACCENT), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+        setOnClickListener {
+            AlertDialog.Builder(context).setTitle(opt.title)
+                .setSingleChoiceItems(opt.choices.toTypedArray(), opt.choices.indexOf(value)) { dialog, i ->
+                    prefs().edit().putString(opt.key, opt.choices[i]).apply()
+                    dialog.dismiss()
+                    if (opt.key in listOf("accent", "black", "animations")) recreate() else changed()
+                }.show()
+        }
     }
 
     private fun about() {

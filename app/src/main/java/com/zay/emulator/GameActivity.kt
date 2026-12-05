@@ -1,6 +1,8 @@
 package com.zay.emulator
 
 import android.app.AlertDialog
+import android.content.pm.ActivityInfo
+import android.view.View
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.Gravity
@@ -9,6 +11,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.swordfish.libretrodroid.GLRetroView
 import com.swordfish.libretrodroid.GLRetroViewData
+import com.swordfish.libretrodroid.ShaderConfig
+import com.swordfish.libretrodroid.Variable
+import com.swordfish.libretrodroid.ViewportAlignment
 import java.io.File
 
 class GameActivity : ComponentActivity() {
@@ -20,14 +25,43 @@ class GameActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         name = intent.getStringExtra("rom") ?: return finish()
+        loadTheme()
+        val landscape = setting("orientation") == "Landscape"
+        requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (on("fullscreen")) {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
 
         val data = GLRetroViewData(this).apply {
             coreFilePath = "${applicationInfo.nativeLibraryDir}/libmgba.so"
             gameFilePath = File(filesDir, "roms/$name").absolutePath
             saveRAMState = file("srm").takeIf { it.exists() }?.readBytes()
+            shader = when (setting("filter")) {
+                "Sharp" -> ShaderConfig.Sharp; "LCD" -> ShaderConfig.LCD; "CRT" -> ShaderConfig.CRT
+                else -> ShaderConfig.Default
+            }
+            viewportAlignment = when (setting("align")) {
+                "Top" -> ViewportAlignment.TOP; "Bottom" -> ViewportAlignment.BOTTOM
+                else -> ViewportAlignment.CENTER
+            }
+            preferLowLatencyAudio = on("lowLatency")
+            skipDuplicateFrames = on("duplicates")
+            variables = arrayOf(
+                Variable("mgba_skip_bios", if (on("skipBios")) "ON" else "OFF"),
+                Variable("mgba_frameskip", setting("frameskip")),
+                Variable("mgba_color_correction", if (on("colors")) "GBA" else "OFF"),
+                Variable("mgba_interframe_blending", if (on("blend")) "mix" else "OFF"),
+                Variable("mgba_audio_low_pass_filter", if (on("lowPass")) "enabled" else "disabled"),
+                Variable("mgba_idle_optimization", setting("idle")),
+            )
         }
         game = GLRetroView(this, data)
         lifecycle.addObserver(game)
+        game.keepScreenOn = on("awake")
+        game.audioEnabled = on("sound")
         pad = GamePad(this) { action, key -> game.sendKeyEvent(action, key) }
 
         val bar = LinearLayout(this)
@@ -40,14 +74,21 @@ class GameActivity : ComponentActivity() {
         }
         tool("☰ Menu") { menu() }
         tool("⏩ 1x") {
-            game.frameSpeed = when (game.frameSpeed) { 1 -> 2; 2 -> 4; else -> 1 }
+            game.frameSpeed = if (game.frameSpeed == 1) setting("ffSpeed").dropLast(1).toInt() else 1
+            game.audioEnabled = on("sound") && !(on("ffMute") && game.frameSpeed > 1)
             it.text = "⏩ ${game.frameSpeed}x"
         }
 
-        val root = LinearLayout(this).apply {
+        val root: View = if (landscape) FrameLayout(this).apply {
+            setBackgroundColor(BG)
+            addView(game, FrameLayout.LayoutParams(-1, -1))
+            addView(pad, FrameLayout.LayoutParams(-1, -1))
+            addView(bar, FrameLayout.LayoutParams(dp(220), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        } else LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
-            addView(game, LinearLayout.LayoutParams(-1, 0, 1f))
+            val share = when (setting("screenSize")) { "Small" -> 0.75f; "Large" -> 1.4f; else -> 1f }
+            addView(game, LinearLayout.LayoutParams(-1, 0, share))
             addView(bar)
             addView(pad, LinearLayout.LayoutParams(-1, 0, 1.1f))
         }
@@ -55,7 +96,14 @@ class GameActivity : ComponentActivity() {
 
         // Cheats can only be applied once the game is running
         var applied = false
-        game.postDelayed({ if (!applied) { applied = true; applyCheat() } }, 1500)
+        game.postDelayed({
+            if (!applied && !isDestroyed) {
+                applied = true
+                val auto = file("auto")
+                if (on("autoLoad") && auto.exists()) runCatching { game.unserializeState(auto.readBytes()) }
+                applyCheat()
+            }
+        }, 1500)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = menu()
@@ -78,10 +126,18 @@ class GameActivity : ComponentActivity() {
                     2 -> slots(false)
                     3 -> cheat()
                     4 -> game.reset()
-                    5 -> finish()
+                    5 -> if (on("confirmExit")) confirmExit() else finish()
                 }
                 if (i == 0 || i == 4) play()
             }
+            .setOnCancelListener { play() }
+            .show()
+    }
+
+    private fun confirmExit() {
+        AlertDialog.Builder(this).setTitle("Exit game?")
+            .setPositiveButton("Exit") { _, _ -> finish() }
+            .setNegativeButton("Stay") { _, _ -> play() }
             .setOnCancelListener { play() }
             .show()
     }
@@ -135,6 +191,7 @@ class GameActivity : ComponentActivity() {
     override fun onPause() {
         if (::game.isInitialized) {
             pad.release()
+            if (on("autoSave")) runCatching { file("auto").writeBytes(game.serializeState()) }
             runCatching { game.serializeSRAM().let { if (it.isNotEmpty()) file("srm").writeBytes(it) } }
         }
         super.onPause()
