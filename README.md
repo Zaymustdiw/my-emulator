@@ -1,4 +1,4 @@
-# My Emulator
+# Lumière
 
 GBA emulator for Android using [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) (GPL-3.0) and the mGBA core.
 

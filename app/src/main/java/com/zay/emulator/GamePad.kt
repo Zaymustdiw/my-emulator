@@ -25,6 +25,7 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
     private var u = 0f
     private var padX = 0f
     private var padY = 0f
+    private val haptics = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("haptics", true)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         // Layout is designed on a 10 x 9 grid and scaled to fit
@@ -108,7 +109,7 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
         (pressed - now).forEach { send(ACTION_UP, it) }
         val added = now - pressed
         added.forEach { send(ACTION_DOWN, it) }
-        if (added.isNotEmpty()) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (added.isNotEmpty() && haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         pressed = now
         invalidate()
     }
