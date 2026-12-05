@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.view.View
 import android.opengl.GLSurfaceView
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.widget.*
 import androidx.activity.ComponentActivity
@@ -79,14 +80,26 @@ class GameActivity : ComponentActivity() {
             it.text = "⏩ ${game.frameSpeed}x"
         }
 
+        if (on("quick")) {
+            tool("Quick save") {
+                runCatching { file("quick").writeBytes(game.serializeState()) }
+                    .fold({ toast("Saved") }, { toast("Save failed") })
+            }
+            tool("Quick load") {
+                val q = file("quick")
+                if (!q.exists()) toast("No quick save yet")
+                else toast(if (game.unserializeState(q.readBytes())) "Loaded" else "Load failed")
+            }
+        }
+
         val root: View = if (landscape) FrameLayout(this).apply {
             setBackgroundColor(BG)
             addView(game, FrameLayout.LayoutParams(-1, -1))
             addView(pad, FrameLayout.LayoutParams(-1, -1))
-            addView(bar, FrameLayout.LayoutParams(dp(220), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            addView(bar, FrameLayout.LayoutParams(dp(380), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         } else LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(BG)
+            background = AuroraDrawable(BG, ACCENT)
             val share = when (setting("screenSize")) { "Small" -> 0.75f; "Large" -> 1.4f; else -> 1f }
             addView(game, LinearLayout.LayoutParams(-1, 0, share))
             addView(bar)
@@ -106,7 +119,12 @@ class GameActivity : ComponentActivity() {
         }, 1500)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = menu()
+            override fun handleOnBackPressed() {
+                if (pad.editing) {
+                    pad.editing = false
+                    play()
+                } else menu()
+            }
         })
     }
 
@@ -118,7 +136,8 @@ class GameActivity : ComponentActivity() {
     private fun menu() {
         pad.release()
         game.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-        val items = arrayOf("Resume", "Save state", "Load state", "Cheat code", "Restart game", "Exit to library")
+        val items = arrayOf("Resume", "Save state", "Load state", "Cheat code", "Restart game", "Exit to library",
+            "Edit button layout", "Reset button layout")
         AlertDialog.Builder(this).setTitle(name.substringBeforeLast('.'))
             .setItems(items) { _, i ->
                 when (i) {
@@ -128,7 +147,12 @@ class GameActivity : ComponentActivity() {
                     4 -> game.reset()
                     5 -> if (on("confirmExit")) confirmExit() else finish()
                 }
-                if (i == 0 || i == 4) play()
+                if (i == 6) {
+                    pad.editing = true
+                    toast("Drag buttons, then press Back to finish")
+                }
+                if (i == 7) pad.resetLayout()
+                if (i == 0 || i == 4 || i == 7) play()
             }
             .setOnCancelListener { play() }
             .show()
@@ -188,7 +212,19 @@ class GameActivity : ComponentActivity() {
         if (code.isNotEmpty() && !isDestroyed) game.setCheat(0, true, code)
     }
 
+    private var startedAt = 0L
+
+    override fun onResume() {
+        super.onResume()
+        startedAt = SystemClock.elapsedRealtime()
+    }
+
     override fun onPause() {
+        if (::game.isInitialized && startedAt > 0) {
+            val times = getSharedPreferences("library", MODE_PRIVATE)
+            val total = times.getLong("time.$name", 0) + (SystemClock.elapsedRealtime() - startedAt) / 1000
+            times.edit().putLong("time.$name", total).apply()
+        }
         if (::game.isInitialized) {
             pad.release()
             if (on("autoSave")) runCatching { file("auto").writeBytes(game.serializeState()) }

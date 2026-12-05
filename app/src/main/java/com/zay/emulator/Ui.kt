@@ -40,11 +40,8 @@ val MUTED = Color.parseColor("#8E90A3")
 val LIGHT = Color.parseColor("#F4F4F8")
 val LINE = Color.parseColor("#30323F")
 
-fun Context.pill(color: Int, radius: Int = 24) = GradientDrawable().apply {
-    setColor(color)
-    cornerRadius = dp(radius).toFloat()
-    setStroke(dp(1), LINE)
-}
+fun Context.pill(color: Int, radius: Int = 24) =
+    GlassDrawable(dp(radius).toFloat(), if (color == CARD || color == BG) Color.WHITE else color)
 
 /** Click handler with a small press-in animation. */
 @SuppressLint("ClickableViewAccessibility")

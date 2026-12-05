@@ -13,10 +13,14 @@ import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
+import java.util.zip.ZipInputStream
 
 class MainActivity : ComponentActivity() {
     private val roms by lazy { File(filesDir, "roms").apply { mkdirs() } }
     private var scrollY = 0
+    private val library by lazy { getSharedPreferences("library", MODE_PRIVATE) }
+    private fun title(rom: File) = library.getString("title.${rom.name}", null) ?: rom.nameWithoutExtension
+    private fun favourite(rom: File) = library.getBoolean("fav.${rom.name}", false)
     private lateinit var content: LinearLayout
     private lateinit var indicator: View
     private var list: LinearLayout? = null
@@ -37,7 +41,7 @@ class MainActivity : ComponentActivity() {
         window.decorView.setBackgroundColor(BG)
         tab = savedInstanceState?.getInt("tab") ?: 0
         val root = column().apply {
-            setBackgroundColor(BG)
+            background = AuroraDrawable(BG, ACCENT)
             setPadding(dp(20), dp(20), dp(20), dp(14))
         }
 
@@ -154,20 +158,20 @@ class MainActivity : ComponentActivity() {
         if (setting("sort") == "Name") all = all.sortedBy { it.name.lowercase() }
         val pad = dp(if (setting("cards") == "Compact") 10 else 16)
         if (all.isEmpty()) return target.addView(emptyCard())
-        val games = all.filter { it.nameWithoutExtension.contains(query, true) }
+        val games = all.filter { title(it).contains(query, true) }.sortedByDescending { favourite(it) }
         if (games.isEmpty()) target.addView(label("No matching games", 15f, MUTED))
         games.forEachIndexed { i, rom ->
             val card = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 background = pill(CARD, 20)
                 setPadding(pad, pad, pad, pad)
-                addView(label(rom.name.take(1).uppercase(), 22f, ACCENT).apply {
+                addView(label(title(rom).take(1).uppercase(), 22f, ACCENT).apply {
                     gravity = Gravity.CENTER
                     background = pill(BG, 14)
                 }, LinearLayout.LayoutParams(dp(52), dp(52)))
                 addView(column().apply {
-                    addView(label(rom.nameWithoutExtension, 16f, LIGHT))
-                    addView(label("Game Boy Advance  •  %.1f MB".format(rom.length() / 1048576f), 12f, MUTED))
+                    addView(label((if (favourite(rom)) "★ " else "") + title(rom), 16f, LIGHT))
+                    addView(label("GBA  •  %.1f MB  •  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
                 addView(label("▶", 14f, ACCENT))
                 tap {
@@ -176,7 +180,7 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
                 }
-                setOnLongClickListener { confirmRemove(rom); true }
+                setOnLongClickListener { options(rom); true }
             }
             target.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
             card.enter(minOf(i, 8))
@@ -189,9 +193,9 @@ class MainActivity : ComponentActivity() {
         setPadding(dp(24), dp(36), dp(24), dp(36))
         addView(ImageView(context).apply { setImageResource(R.drawable.logo) }, LinearLayout.LayoutParams(dp(80), dp(80)))
         addView(label("No games yet", 20f, LIGHT).apply { setPadding(0, dp(20), 0, dp(8)) })
-        addView(label("Import a .gba file to start playing.", 14f, MUTED).apply { gravity = Gravity.CENTER })
+        addView(label("Import a .gba or .zip file to start playing.", 14f, MUTED).apply { gravity = Gravity.CENTER })
         addView(label("+  Import game", 15f, BG).apply {
-            background = pill(LIGHT)
+            background = rounded(LIGHT)
             setPadding(dp(24), dp(14), dp(24), dp(14))
             tap { pick() }
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(24) })
@@ -255,6 +259,36 @@ class MainActivity : ComponentActivity() {
         card("Emulation", "mGBA core, via LibretroDroid (GPL-3.0)")
     }
 
+    private fun played(rom: File): String {
+        val minutes = library.getLong("time.${rom.name}", 0) / 60
+        return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m played" else "${minutes}m played"
+    }
+
+    private fun options(rom: File) {
+        val fav = favourite(rom)
+        val items = arrayOf(if (fav) "Remove from favourites" else "Add to favourites", "Rename", "Remove game")
+        AlertDialog.Builder(this).setTitle(title(rom)).setItems(items) { _, i ->
+            when (i) {
+                0 -> { library.edit().putBoolean("fav.${rom.name}", !fav).apply(); refresh() }
+                1 -> rename(rom)
+                else -> confirmRemove(rom)
+            }
+        }.show()
+    }
+
+    // Only the shown title changes, so saves stay linked to the file
+    private fun rename(rom: File) {
+        val input = EditText(this).apply { setText(title(rom)) }
+        AlertDialog.Builder(this).setTitle("Rename").setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isNotEmpty()) library.edit().putString("title.${rom.name}", value).apply()
+                refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun confirmRemove(rom: File) {
         AlertDialog.Builder(this)
             .setTitle("Remove ${rom.nameWithoutExtension}?")
@@ -268,15 +302,20 @@ class MainActivity : ComponentActivity() {
         val name = contentResolver.query(uri, null, null, null, null)?.use {
             if (it.moveToFirst()) it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
         } ?: "game.gba"
-        if (!name.endsWith(".gba", true)) {
-            Toast.makeText(this, "Pick an unzipped .gba file", Toast.LENGTH_SHORT).show()
-            return
-        }
         runCatching {
             contentResolver.openInputStream(uri)!!.use { input ->
-                File(roms, File(name).name).outputStream().use { input.copyTo(it) }
+                if (name.endsWith(".gba", true)) {
+                    File(roms, File(name).name).outputStream().use { input.copyTo(it) }
+                } else {
+                    require(name.endsWith(".zip", true))
+                    val zip = ZipInputStream(input)
+                    var entry = zip.nextEntry
+                    while (entry != null && !entry.name.endsWith(".gba", true)) entry = zip.nextEntry
+                    // File(..).name drops any folder path stored inside the zip
+                    File(roms, File(entry!!.name).name).outputStream().use { zip.copyTo(it) }
+                }
             }
-        }.onFailure { Toast.makeText(this, "Could not add game", Toast.LENGTH_SHORT).show() }
+        }.onFailure { Toast.makeText(this, "Pick a .gba file or a .zip containing one", Toast.LENGTH_LONG).show() }
         refresh()
     }
 }

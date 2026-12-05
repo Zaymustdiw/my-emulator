@@ -28,6 +28,9 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
     "Controls" to listOf(
         Opt("haptics", "Vibration", ON_OFF),
         Opt("hapticStrength", "Vibration strength", listOf("Light", "Strong")),
+        Opt("glass", "Glass tint", listOf("Clear", "Accent", "Ice", "Smoke")),
+        Opt("turbo", "Turbo A and B buttons", OFF_ON),
+        Opt("quick", "Quick save and load buttons", ON_OFF),
         Opt("opacity", "Button opacity", listOf("100%", "75%", "50%", "25%")),
         Opt("padSize", "Button size", listOf("Small", "Normal", "Large"), "Normal"),
         Opt("padColor", "Pressed button colour", listOf("Accent", "White", "Red", "Blue", "Green")),
