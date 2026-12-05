@@ -222,7 +222,9 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
                 }
                 row.addView(column().apply {
                     addView(context.label(cheat.title, 15f, LIGHT))
-                    addView(context.label(CheatStore.format(cheat.code) ?: "Unrecognised format", 11f, MUTED))
+                    val kind = if (cheat.type != CheatStore.TYPES[0]) cheat.type
+                        else if (':' in cheat.source) "Raw Address" else CheatStore.format(cheat.code) ?: "Unrecognised format"
+                    addView(context.label(kind, 11f, MUTED))
                     setOnClickListener { editCheat(list, cheat) }
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(themedSwitch(context, cheat.enabled) { cheat.enabled = it; store() })
@@ -244,17 +246,54 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     private fun editCheat(list: MutableList<Cheat>, cheat: Cheat?) {
         val title = field("Cheat name", cheat?.title.orEmpty())
         val folder = field("Folder", cheat?.folder ?: "General")
-        val code = field("Code, one line per row", cheat?.code?.replace("+", "\n").orEmpty()).apply {
+        val code = field("Hex cheat lines", cheat?.source?.ifEmpty { null }
+            ?: cheat?.code?.replace("+", "\n").orEmpty()).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             minLines = 3
         }
+        var type = cheat?.type ?: CheatStore.TYPES[0]
+        val help = context.label("", 12f, MUTED)
+        val buttons = mutableListOf<TextView>()
+        fun choose(value: String) {
+            type = value
+            buttons.forEach {
+                val on = it.text == value
+                it.setTextColor(if (on) BG else LIGHT)
+                it.background = if (on) context.rounded(ACCENT) else context.pill(CARD, 14)
+            }
+            help.text = when (CheatStore.TYPES.indexOf(value)) {
+                1 -> "Example: 82025838 0063"
+                2 -> "Two groups of 8 digits per line"
+                3 -> "Example: 02025838:63 (2, 4 or 8 value digits)"
+                else -> "Works out the format from what you type"
+            }
+        }
+        fun formatButton(value: String) = context.label(value, 12f).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            tap(14) { choose(value) }
+            buttons.add(this)
+        }
+        val formats = column().apply {
+            addView(context.label("CODE FORMAT", 11f, MUTED).apply { setPadding(0, dp(12), 0, dp(8)) })
+            CheatStore.TYPES.chunked(2).forEach { pair ->
+                val row = LinearLayout(context)
+                pair.forEach {
+                    row.addView(formatButton(it), LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+                }
+                addView(row)
+            }
+            addView(help.apply { setPadding(0, dp(6), 0, dp(6)) })
+        }
+        choose(type)
         val form = column().apply {
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(title)
             addView(folder)
+            addView(formats)
             addView(code)
-            addView(context.label("CodeBreaker: 8 digits, space, 4 digits\nGameShark: 8 digits, space, 8 digits", 12f, MUTED))
         }
         val dialog = AlertDialog.Builder(context)
             .setTitle(if (cheat == null) "Add cheat" else "Edit cheat")
@@ -271,15 +310,21 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         // Stay open when the code is not valid so nothing typed is lost
         shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val raw = code.text.toString()
-            if (CheatStore.format(raw) == null) {
-                code.error = "Check the code format"
+            val value = CheatStore.convert(raw, type)
+            if (value == null) {
+                code.error = "These lines do not match the chosen format"
                 return@setOnClickListener
             }
-            val value = CheatStore.normalise(raw)
             val named = title.text.toString().trim().ifEmpty { "Cheat ${list.size + 1}" }
             val group = folder.text.toString().trim().ifEmpty { "General" }
-            if (cheat == null) list.add(Cheat(named, value, true, group))
-            else { cheat.title = named; cheat.code = value; cheat.folder = group }
+            if (cheat == null) list.add(Cheat(named, value, true, group, raw.trim(), type))
+            else {
+                cheat.title = named
+                cheat.code = value
+                cheat.folder = group
+                cheat.source = raw.trim()
+                cheat.type = type
+            }
             shown.dismiss()
             store()
         }
