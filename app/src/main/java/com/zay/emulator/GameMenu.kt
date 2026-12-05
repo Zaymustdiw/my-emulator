@@ -87,7 +87,18 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             "Saves" -> savesTab()
             "Cheats" -> cheatList()
             "Memory" -> memoryTab()
-            "Settings" -> add(SettingsView(context) { activity.settingChanged(it) })
+            "Settings" -> {
+                val library = context.getSharedPreferences("library", 0)
+                val own = library.getBoolean("own.${Profile.game}", false)
+                add(context.label("These settings and the button layout apply to", 12f, MUTED))
+                add(context.choiceRow(listOf("All games", "This game only"), if (own) "This game only" else "All games") {
+                    Profile.setOwn(context, it == "This game only")
+                    activity.settingChanged("profile")
+                    main()
+                })
+                wide("Controller mapping") { Gamepad.configure(context) }
+                add(SettingsView(context) { activity.settingChanged(it) })
+            }
             else -> quickTab()
         }
         wide("Exit to library") {

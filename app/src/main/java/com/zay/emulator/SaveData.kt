@@ -60,4 +60,31 @@ class SaveData(val bytes: ByteArray) {
     /** Finds bag slots: an item number followed by its count. Returns the offsets of the counts. */
     fun findItem(item: Int): List<Int> =
         (0..bytes.size - 4 step 4).filter { isCurrent(it) && u16(it) == item }.map { it + 2 }
+
+    class Slot(val at: Int, val item: Int, val count: Int)
+
+    /** Every bag slot whose unscrambled count makes sense. Lone matches are usually noise, so runs are required. */
+    fun bag(key: Int, known: Set<Int>): List<Slot> {
+        fun slot(at: Int): Slot? {
+            if (at < 0 || at + 4 > bytes.size || !isCurrent(at)) return null
+            val item = u16(at)
+            val count = u16(at + 2) xor key
+            return if (item in known && count in 1..999) Slot(at + 2, item, count) else null
+        }
+        return (0..bytes.size - 4 step 4).mapNotNull { at ->
+            slot(at)?.takeIf { slot(at - 4) != null || slot(at + 4) != null }
+        }
+    }
+
+    /** Places holding [amount] as money, either plain or scrambled with a key ending in [itemKey]. */
+    fun findMoney(amount: Long, itemKey: Int): List<Pair<Int, Long>> =
+        (0..bytes.size - 4 step 4).filter { isCurrent(it) }.mapNotNull { at ->
+            val stored = read(at, 4)
+            val key = stored xor amount
+            when {
+                itemKey != 0 && (key and 0xffff) == itemKey.toLong() -> at to key
+                stored == amount -> at to 0L
+                else -> null
+            }
+        }
 }

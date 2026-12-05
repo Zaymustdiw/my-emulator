@@ -61,6 +61,7 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("rewindSeconds", "Rewind history", listOf("10s", "20s", "30s", "45s", "60s"), "20s",
             note = "Longer history uses more memory", slider = true),
         Opt("autoEvery", "Timed auto save", listOf("Off", "1 min", "3 min", "5 min"), note = "Writes to the auto save slot"),
+        Opt("ffMode", "Speed button", listOf("Tap", "Hold"), note = "Hold speeds up only while pressed"),
         Opt("autoSave", "Auto save state on exit", OFF_ON, note = "Uses its own slot"),
         Opt("autoLoad", "Resume from auto save", OFF_ON, note = "Continue where you left off"),
         Opt("confirmExit", "Confirm before exit", OFF_ON, note = "Ask before leaving a game"),
@@ -76,13 +77,14 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("black", "Pure black background", OFF_ON, note = "Best on OLED screens"),
         Opt("animations", "Menu animations", ON_OFF, note = "Motion and light effects"),
         Opt("sort", "Sort games by", listOf("Recently played", "Name"), note = "Order of your library"),
+        Opt("view", "Library view", listOf("List", "Grid"), note = "Grid shows large cover art"),
         Opt("cards", "Game card size", listOf("Comfortable", "Compact"), note = "Spacing in the library"),
     ),
 )
 
 private val ALL = SECTIONS.flatMap { it.second }.associateBy { it.key }
 
-fun Context.prefs() = getSharedPreferences("settings", Context.MODE_PRIVATE)
+fun Context.prefs() = getSharedPreferences(Profile.name(this, "settings"), Context.MODE_PRIVATE)
 
 fun Context.setting(key: String): String {
     val opt = ALL.getValue(key)

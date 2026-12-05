@@ -255,6 +255,7 @@ class FilesPage(private val activity: ComponentActivity) {
         if (isGame(file) && File(root, "${file.name}.srm").exists()) {
             actions.add("Edit this game's save" to { SaveEditor(activity, File(root, "${file.name}.srm")) { draw() }.show() })
         }
+        if (file.extension.lowercase() in listOf("ips", "ups", "bps")) actions.add("Patch a game with this" to { patch(file) })
         if (file.extension == "srm") actions.add("Export as .sav" to {
             exporting = file
             exporter.launch(file.name.removeSuffix(".srm").substringBeforeLast('.') + ".sav")
@@ -265,6 +266,20 @@ class FilesPage(private val activity: ComponentActivity) {
         actions.add("Delete" to { confirm("Delete ${file.name}? This cannot be undone.") { file.deleteRecursively(); draw() } })
         AlertDialog.Builder(activity).setTitle(file.name)
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
+    }
+
+    private fun patch(patchFile: File) {
+        val roms = File(root, "roms")
+        val games = roms.listFiles().orEmpty().filter { isGame(it) }
+        if (games.isEmpty()) return toast("Add the base game to your library first")
+        AlertDialog.Builder(activity).setTitle("Choose the base game")
+            .setItems(games.map { it.name }.toTypedArray()) { _, i ->
+                val out = free(File(roms, "${patchFile.nameWithoutExtension}.gba"))
+                work("Created ${out.name}. The original game is unchanged") {
+                    out.writeBytes(Patcher.apply(games[i].readBytes(), patchFile.readBytes()))
+                }
+            }
             .show()
     }
 

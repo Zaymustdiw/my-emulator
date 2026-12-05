@@ -16,7 +16,10 @@ import java.util.zip.ZipOutputStream
 
 /** Archive and backup work. All of it should run off the UI thread. */
 object Archives {
-    private val PREFS = listOf("settings", "cheats", "library", "layout")
+    // "backup" holds a folder permission that only makes sense on this install
+    private fun preferenceNames(context: Context) = File(context.applicationInfo.dataDir, "shared_prefs").listFiles()
+        .orEmpty().map { it.name.removeSuffix(".xml") }
+        .filter { it.substringBefore('.') in listOf("settings", "cheats", "library", "layout", "savekeys", "gamepad") }
     private const val PREFS_ENTRY = "lumiere-preferences.json"
 
     fun isArchive(file: File) = file.extension.lowercase() in listOf("zip", "7z", "rar")
@@ -93,7 +96,7 @@ object Archives {
         ZipOutputStream(out).use { zip ->
             context.filesDir.listFiles()?.forEach { add(zip, it, "files/${it.name}") }
             val all = JSONObject()
-            PREFS.forEach { name ->
+            preferenceNames(context).forEach { name ->
                 val values = JSONArray()
                 context.getSharedPreferences(name, Context.MODE_PRIVATE).all.forEach { (key, value) ->
                     values.put(JSONObject().put("k", key).put("t", value!!.javaClass.simpleName).put("v", value))
@@ -114,7 +117,7 @@ object Archives {
                 val entry = zip.nextEntry ?: break
                 if (entry.name == PREFS_ENTRY) {
                     val all = JSONObject(zip.readBytes().decodeToString())
-                    PREFS.forEach { name ->
+                    all.keys().asSequence().toList().filter { '/' !in it }.forEach { name ->
                         val values = all.optJSONArray(name) ?: return@forEach
                         val edit = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
                         for (i in 0 until values.length()) {

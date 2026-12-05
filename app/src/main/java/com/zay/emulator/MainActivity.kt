@@ -2,6 +2,7 @@ package com.zay.emulator
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
@@ -25,6 +26,40 @@ class MainActivity : ComponentActivity() {
     private lateinit var content: LinearLayout
     private lateinit var indicator: View
     private val files = FilesPage(this)
+    private var collection = "All"
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        contentResolver.takePersistableUriPermission(uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        AutoBackup.setFolder(this, uri)
+        Thread { AutoBackup.run(applicationContext); runOnUiThread { show(tab) } }.start()
+    }
+    private var coverFor: File? = null
+    private val coverPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val rom = coverFor
+        if (uri == null || rom == null) return@registerForActivityResult
+        runCatching {
+            // Large photos are scaled down while loading
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val options = BitmapFactory.Options().apply { inSampleSize = maxOf(1, bounds.outWidth / 480) }
+            val image = contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, options) }!!
+            File(filesDir, "${rom.name}.art.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }.onFailure { Toast.makeText(this, "Could not use that picture", Toast.LENGTH_SHORT).show() }
+        refresh()
+    }
+    /** Chosen cover art wins over the last screenshot. */
+    private fun coverOf(rom: File) =
+        File(filesDir, "${rom.name}.art.png").takeIf { it.exists() } ?: File(filesDir, "${rom.name}.cover.png")
+    private fun group(rom: File) = library.getString("group.${rom.name}", "").orEmpty()
+
+    private fun play(rom: File) {
+        rom.setLastModified(System.currentTimeMillis())
+        library.edit().putString("last", rom.name).apply()
+        startActivity(Intent(this, GameActivity::class.java).putExtra("rom", rom.name))
+        @Suppress("DEPRECATION")
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
     private var list: LinearLayout? = null
     private var tab = 0
     private var query = ""
@@ -169,14 +204,30 @@ class MainActivity : ComponentActivity() {
         if (setting("sort") == "Name") all = all.sortedBy { it.name.lowercase() }
         val pad = dp(if (setting("cards") == "Compact") 10 else 16)
         if (all.isEmpty()) return target.addView(emptyCard())
-        val games = all.filter { title(it).contains(query, true) }.sortedByDescending { favourite(it) }
+        val groups = all.map { group(it) }.filter { it.isNotEmpty() }.distinct().sorted()
+        if (collection != "All" && collection !in groups) collection = "All"
+        // "Continue playing" sits above the library
+        val last = all.firstOrNull { it.name == library.getString("last", null) }
+        if (last != null && query.isEmpty()) target.addView(column().apply {
+            background = pill(ACCENT, 24)
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            addView(label("CONTINUE PLAYING", 11f, ACCENT).apply { letterSpacing = 0.14f })
+            addView(label(title(last), 20f, LIGHT).apply { setPadding(0, dp(6), 0, dp(2)) })
+            addView(label(played(last), 12f, MUTED))
+            tap(24) { play(last) }
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        if (groups.isNotEmpty()) target.addView(choiceRow(listOf("All") + groups, collection) { collection = it; refresh() },
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        val games = all.filter { title(it).contains(query, true) && (collection == "All" || group(it) == collection) }
+            .sortedByDescending { favourite(it) }
         if (games.isEmpty()) target.addView(label("No matching games", 15f, MUTED))
+        if (setting("view") == "Grid") return grid(target, games)
         games.forEachIndexed { i, rom ->
             val card = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 background = pill(CARD, 20)
                 setPadding(pad, pad, pad, pad)
-                val cover = File(filesDir, "${rom.name}.cover.png")
+                val cover = coverOf(rom)
                 addView(if (cover.exists()) ImageView(context).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     setImageBitmap(BitmapFactory.decodeFile(cover.path))
@@ -189,16 +240,37 @@ class MainActivity : ComponentActivity() {
                     addView(label((if (favourite(rom)) "Favourite  |  " else "") + "GBA  |  %.1f MB  |  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
                 addView(label("Play", 13f, ACCENT))
-                tap(20) {
-                    rom.setLastModified(System.currentTimeMillis())
-                    startActivity(Intent(context, GameActivity::class.java).putExtra("rom", rom.name))
-                    @Suppress("DEPRECATION")
-                    overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-                }
+                tap(20) { play(rom) }
                 setOnLongClickListener { options(rom); true }
             }
             target.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
             card.enter(minOf(i, 8))
+        }
+    }
+
+    private fun grid(target: LinearLayout, games: List<File>) {
+        games.chunked(2).forEach { pair ->
+            val line = LinearLayout(this)
+            for (i in 0..1) {
+                val rom = pair.getOrNull(i)
+                val cell = if (rom == null) View(this) else column().apply {
+                    background = pill(CARD, 20)
+                    setPadding(dp(10), dp(10), dp(10), dp(12))
+                    val cover = coverOf(rom)
+                    addView(if (cover.exists()) ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setImageBitmap(BitmapFactory.decodeFile(cover.path))
+                    } else label(title(rom).take(1).uppercase(), 40f, ACCENT).apply {
+                        gravity = Gravity.CENTER
+                        background = pill(BG, 14)
+                    }, LinearLayout.LayoutParams(-1, dp(110)))
+                    addView(label(title(rom), 14f, LIGHT).apply { maxLines = 2; setLines(2); setPadding(0, dp(8), 0, 0) })
+                    tap(20) { play(rom) }
+                    setOnLongClickListener { options(rom); true }
+                }
+                line.addView(cell, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+            }
+            target.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
     }
 
@@ -252,6 +324,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun about() {
+        card("Automatic backup", if (AutoBackup.folder(this) == null) "Off. Tap to choose a folder. A backup is written after you play."
+            else AutoBackup.status(this) + ". Tap to change the folder.").tap { folderPicker.launch(null) }
+        if (AutoBackup.folder(this) != null) card("Turn automatic backup off", "Existing backup files are kept.")
+            .tap { AutoBackup.setFolder(this, null); show(tab) }
         card("Lumière", "Version $version")
         card("Emulation", "mGBA core, via LibretroDroid (GPL-3.0)")
     }
@@ -263,11 +339,13 @@ class MainActivity : ComponentActivity() {
 
     private fun options(rom: File) {
         val fav = favourite(rom)
-        val items = arrayOf(if (fav) "Remove from favourites" else "Add to favourites", "Rename", "Remove game")
+        val items = arrayOf(if (fav) "Remove from favourites" else "Add to favourites", "Rename", "Collection", "Cover art", "Remove game")
         AlertDialog.Builder(this).setTitle(title(rom)).setItems(items) { _, i ->
             when (i) {
                 0 -> { library.edit().putBoolean("fav.${rom.name}", !fav).apply(); refresh() }
                 1 -> rename(rom)
+                2 -> setGroup(rom)
+                3 -> { coverFor = rom; coverPicker.launch(arrayOf("image/*")) }
                 else -> confirmRemove(rom)
             }
         }.show()
@@ -280,6 +358,17 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton("Save") { _, _ ->
                 val value = input.text.toString().trim()
                 if (value.isNotEmpty()) library.edit().putString("title.${rom.name}", value).apply()
+                refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun setGroup(rom: File) {
+        val input = EditText(this).apply { hint = "Collection name, empty for none"; setText(group(rom)) }
+        AlertDialog.Builder(this).setTitle("Collection").setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                library.edit().putString("group.${rom.name}", input.text.toString().trim()).apply()
                 refresh()
             }
             .setNegativeButton("Cancel", null)

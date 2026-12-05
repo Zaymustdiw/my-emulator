@@ -30,7 +30,7 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
     private val tint = when (context.setting("glass")) {
         "Accent" -> ACCENT; "Ice" -> Color.parseColor("#9FD8FF"); "Smoke" -> Color.parseColor("#6A6D80"); else -> Color.WHITE
     }
-    private val saved = context.getSharedPreferences("layout", Context.MODE_PRIVATE)
+    private val saved = context.getSharedPreferences(Profile.name(context, "layout"), Context.MODE_PRIVATE)
     private var turboDown = false
     private val disk = context.setting("dpadStyle") == "Disk"
     private val finish = context.setting("finish")

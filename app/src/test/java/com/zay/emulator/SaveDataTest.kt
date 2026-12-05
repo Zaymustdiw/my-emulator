@@ -28,3 +28,19 @@ class SaveDataTest {
         assertEquals(sum(b), data.u16(0xFF6).toLong())
     }
 }
+
+class ItemNamesTest {
+    @Test
+    fun readsNamesFromATable() {
+        val rom = ByteArray(8000)
+        for (id in 1..30) {
+            val at = 400 + (id - 1) * 44
+            rom[at] = (0xBB + id % 26).toByte()
+            rom[at + 1] = 0xFF.toByte()
+            rom[at + 14] = id.toByte()
+        }
+        val names = ItemNames.read(rom)
+        assertEquals(30, names.size)
+        assertEquals("B", names[1])
+    }
+}

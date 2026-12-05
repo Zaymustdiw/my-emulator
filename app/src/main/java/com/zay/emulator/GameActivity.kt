@@ -26,6 +26,8 @@ import com.swordfish.libretrodroid.LibretroDroid
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import android.view.KeyEvent
+import android.view.MotionEvent
 import java.io.File
 
 class GameActivity : ComponentActivity() {
@@ -59,6 +61,7 @@ class GameActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         name = intent.getStringExtra("rom") ?: return finish()
+        Profile.game = name
         loadTheme()
         applyOrientation()
 
@@ -95,7 +98,16 @@ class GameActivity : ComponentActivity() {
             bar.addView(this, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         }
         tool(R.drawable.ic_menu, "Menu") { menu() }
-        tool(R.drawable.ic_speed, "Speed") { applySpeed(if (speed == 1) speedOf(setting("ffSpeed")) else 1) }
+        val fast = tool(R.drawable.ic_speed, "Speed") { applySpeed(if (speed == 1) speedOf(setting("ffSpeed")) else 1) }
+        fast.setOnTouchListener { _, e ->
+            // In Hold mode the speed lasts only while the button is pressed
+            if (setting("ffMode") != "Hold") return@setOnTouchListener false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> applySpeed(speedOf(setting("ffSpeed")))
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> applySpeed(1)
+            }
+            true
+        }
         speedButton = bar.getChildAt(1) as TextView
 
         if (on("quick")) {
@@ -409,9 +421,20 @@ class GameActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Profile.game = name
         startedAt = SystemClock.elapsedRealtime()
         timer.removeCallbacks(tick)
         timer.postDelayed(tick, 2000)
+    }
+
+    /** Applies the user's controller mapping before the game sees the key. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val mapped = Gamepad.mapped(this, event.keyCode)
+        if (mapped != null && ::overlay.isInitialized && overlay.visibility != View.VISIBLE) {
+            if (event.repeatCount == 0) game.sendKeyEvent(event.action, mapped)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onPause() {
@@ -427,6 +450,15 @@ class GameActivity : ComponentActivity() {
             pad.release()
             if (on("autoSave")) runCatching { file("auto").writeBytes(game.serializeState()) }
             runCatching { game.serializeSRAM().let { if (it.isNotEmpty()) file("srm").writeBytes(it) } }
+        }
+        val app = applicationContext
+        Profile.game = null
+        // Back up at most once every ten minutes of leaving a game
+        val now = System.currentTimeMillis()
+        val last = getSharedPreferences("backup", MODE_PRIVATE).getLong("at", 0)
+        if (AutoBackup.folder(app) != null && now - last > 600_000) {
+            getSharedPreferences("backup", MODE_PRIVATE).edit().putLong("at", now).apply()
+            Thread { AutoBackup.run(app) }.start()
         }
         super.onPause()
     }
