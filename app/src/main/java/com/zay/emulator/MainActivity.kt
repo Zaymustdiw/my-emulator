@@ -2,6 +2,8 @@ package com.zay.emulator
 
 import android.animation.ValueAnimator
 import android.app.AlertDialog
+import android.text.TextUtils
+import android.graphics.drawable.GradientDrawable
 import androidx.activity.OnBackPressedCallback
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -33,6 +35,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var indicator: View
     private val files = FilesPage(this)
     private var collection = "All"
+    /** Set while "See all" is open: "recent" or "library". */
+    private var expanded: String? = null
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@registerForActivityResult
         contentResolver.takePersistableUriPermission(uri,
@@ -364,6 +368,7 @@ class MainActivity : ComponentActivity() {
     private fun show(index: Int) {
         tab = index
         list = null
+        expanded = null
         trophiesOpen.isEnabled = false
         files.hide()
         content.removeAllViews()
@@ -432,22 +437,28 @@ class MainActivity : ComponentActivity() {
         }
         val groups = all.map { group(it) }.filter { it.isNotEmpty() }.distinct().sorted()
         if (collection != "All" && collection !in groups) collection = "All"
+        val view = setting("libraryView")
+        val matches = all.filter { title(it).contains(query, true) && (collection == "All" || group(it) == collection) }
+        if (expanded == "recent") {
+            target.addView(section("Recently Played", "Back") { open(null) })
+            return grid(target, all.filter { library.getLong("time.${it.name}", 0) > 0 }.sortedByDescending { it.lastModified() })
+        }
         // "Continue playing" sits above the library
         val last = all.firstOrNull { it.name == library.getString("last", null) }
-        if (last != null && query.isEmpty() && on("continueCard")) target.addView(column().apply {
-            background = pill(ACCENT, 24)
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            addView(label("CONTINUE PLAYING", 11f, ACCENT).apply { letterSpacing = 0.14f })
-            addView(label(title(last), 20f, LIGHT).apply { setPadding(0, dp(6), 0, dp(2)) })
-            addView(label(played(last), 12f, MUTED))
-            tap(24) { play(last) }
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        if (last != null && query.isEmpty() && expanded == null && on("continueCard")) {
+            target.addView(section("Continue Playing", "See all") { open("recent") })
+            target.addView(resumeCard(last), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
+        }
+        val all2 = expanded == "library"
+        target.addView(section("Your Library", if (all2) "Back" else if (view == "Shelf" && query.isEmpty()) "See all" else null) {
+            open(if (all2) null else "library")
+        })
         if (groups.isNotEmpty()) target.addView(choiceRow(listOf("All") + groups, collection) { collection = it; refresh() },
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-        val games = all.filter { title(it).contains(query, true) && (collection == "All" || group(it) == collection) }
-            .sortedByDescending { favourite(it) }
+        val games = matches.sortedByDescending { favourite(it) }
         if (games.isEmpty()) target.addView(label("No matching games", 15f, MUTED))
-        if (setting("view") == "Grid") return grid(target, games)
+        if (view == "Shelf" && !all2 && query.isEmpty()) return shelf(target, games)
+        if (view != "List") return grid(target, games)
         games.forEachIndexed { i, rom ->
             val card = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -467,21 +478,112 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun open(section: String?) {
+        expanded = section
+        trophiesOpen.isEnabled = section != null
+        refresh()
+    }
+
+    /** Heading with an accent bar and an optional action on the right. */
+    private fun section(name: String, action: String?, run: () -> Unit) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(10))
+        addView(View(context).apply { background = rounded(ACCENT) }, LinearLayout.LayoutParams(dp(4), dp(18)))
+        addView(label(name, 18f, LIGHT), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+        if (action != null) addView(label(if (action == "See all") "See all  \u2192" else action, 13f, MUTED).apply {
+            setPadding(dp(10), dp(6), dp(4), dp(6))
+            tap(14) { run() }
+        })
+    }
+
+    /** Picture with rounded corners. */
+    private fun cover(rom: File, large: Boolean) = FrameLayout(this).apply {
+        background = rounded(BG)
+        clipToOutline = true
+        addView(thumbnail(rom, large), FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun icon(drawable: Int, color: Int) = ImageView(this).apply {
+        setImageResource(drawable)
+        setColorFilter(color)
+    }
+
+    private fun resumeCard(rom: File) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = pill(CARD, 24)
+        setPadding(dp(10), dp(10), dp(12), dp(10))
+        val art = cover(rom, false)
+        art.addView(icon(R.drawable.ic_play, Color.WHITE).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(170, 0, 0, 0)) }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(6), dp(6)) })
+        addView(art, LinearLayout.LayoutParams(dp(if (wide) 140 else 116), dp(if (wide) 94 else 78)))
+        addView(column().apply {
+            addView(label(title(rom), 15f, LIGHT).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(icon(R.drawable.ic_clock, MUTED), LinearLayout.LayoutParams(dp(13), dp(13)))
+                addView(label(played(rom), 12f, MUTED).apply { setPadding(dp(5), 0, 0, 0) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            // Fills up over each hour of play
+            addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 60
+                progress = (library.getLong("time.${rom.name}", 0) / 60 % 60).toInt()
+                progressTintList = ColorStateList.valueOf(ACCENT)
+            }, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(8) })
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12); marginEnd = dp(10) })
+        addView(icon(R.drawable.ic_play, ACCENT).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(30, Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT)))
+                setStroke(dp(1), Color.argb(110, Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT)))
+            }
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        contentDescription = "Continue ${title(rom)}"
+        tap(24) { play(rom) }
+        setOnLongClickListener { options(rom); true }
+    }
+
+    private fun tile(rom: File, height: Int) = column().apply {
+        background = pill(CARD, 18)
+        setPadding(dp(3), dp(3), dp(3), dp(8))
+        addView(cover(rom, false), LinearLayout.LayoutParams(-1, height))
+        addView(label((if (favourite(rom)) "\u2022 " else "") + title(rom), 12f, LIGHT).apply {
+            setLines(2)
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(5), dp(6), dp(5), 0)
+        })
+        tap(18) { play(rom) }
+        setOnLongClickListener { options(rom); true }
+    }
+
+    /** Width available to the library, used to size covers. */
+    private fun libraryWidth() = resources.displayMetrics.widthPixels - dp(if (wide) 228 else 40)
+
+    private fun perRow() = setting("columns").toIntOrNull() ?: if (wide) 5 else 4
+
+    private fun shelf(target: LinearLayout, games: List<File>) {
+        val count = perRow()
+        val width = (libraryWidth() - dp(8) * (count - 1)) / count
+        val row = LinearLayout(this)
+        games.forEach {
+            row.addView(tile(it, width - dp(6)), LinearLayout.LayoutParams(width, -2).apply { marginEnd = dp(8) })
+        }
+        target.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        })
+    }
+
     private fun grid(target: LinearLayout, games: List<File>) {
-        val columns = setting("columns").toIntOrNull() ?: if (wide) 4 else 2
-        games.chunked(columns).forEach { pair ->
+        val columns = setting("columns").toIntOrNull() ?: if (wide) 5 else 3
+        val height = (libraryWidth() - dp(8) * (columns - 1)) / columns - dp(6)
+        games.chunked(columns).forEach { group ->
             val line = LinearLayout(this)
             for (i in 0 until columns) {
-                val rom = pair.getOrNull(i)
-                val cell = if (rom == null) View(this) else column().apply {
-                    background = pill(CARD, 20)
-                    setPadding(dp(10), dp(10), dp(10), dp(12))
-                    addView(thumbnail(rom, true), LinearLayout.LayoutParams(-1, dp(110)))
-                    addView(label(title(rom), 14f, LIGHT).apply { maxLines = 2; setLines(2); setPadding(0, dp(8), 0, 0) })
-                    tap(20) { play(rom) }
-                    setOnLongClickListener { options(rom); true }
-                }
-                line.addView(cell, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+                val cell = group.getOrNull(i)?.let { tile(it, height) } ?: View(this)
+                line.addView(cell, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = dp(8) })
             }
             target.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
@@ -511,6 +613,7 @@ class MainActivity : ComponentActivity() {
 
     private fun settingsPage() {
         val view = SettingsView(this) { key ->
+            if (key == "theme") prefs().edit().putString("accent", "Theme").apply()
             if (key == "reset" || SECTIONS.first { it.first == "Appearance" }.second.any { it.key == key } || key.startsWith("glow")) recreate()
         }
         val layouts = getSharedPreferences("layout", MODE_PRIVATE)

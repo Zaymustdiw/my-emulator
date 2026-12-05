@@ -91,7 +91,7 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
     ),
     "Library" to listOf(
         Opt("sort", "Sort games by", listOf("Recently played", "Name"), note = "Order of your library"),
-        Opt("view", "Library view", listOf("List", "Grid"), note = "Grid shows large cover art"),
+        Opt("libraryView", "Library view", listOf("Shelf", "Grid", "List"), note = "Shelf is a row of covers"),
         Opt("columns", "Grid columns", listOf("Auto", "2", "3", "4", "5"), note = "Games per row"),
         Opt("cards", "Game card size", listOf("Comfortable", "Compact"), note = "Spacing in the library"),
         Opt("continueCard", "Continue playing card", ON_OFF, note = "Shortcut above the library"),

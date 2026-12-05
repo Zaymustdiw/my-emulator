@@ -15,6 +15,7 @@ val THEMES = linkedMapOf(
     "Crimson" to Theme("#160709", "#2A1115", "#8A2D5C", "#FF6470"),
     "Gold" to Theme("#12100A", "#242015", "#B4702F", "#F5C95C"),
     "Arctic" to Theme("#0D161C", "#1B2A33", "#5C8FD6", "#BFEAF5"),
+    "Orchid" to Theme("#110C20", "#241B3A", "#7B3F98", "#FF9BE3"),
     "Mono" to Theme("#0C0C0D", "#1B1B1D", "#6E6E78", "#E8E8EC"),
 )
 
