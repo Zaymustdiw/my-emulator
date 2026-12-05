@@ -97,7 +97,7 @@ class GameActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             background = pill(if (text == "Save layout") ACCENT else CARD, 14)
             setPadding(0, dp(10), 0, dp(10))
-            tap(onClick)
+            tap(14, onClick)
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         fun finishEditing(message: String) {
             pad.editing = false
