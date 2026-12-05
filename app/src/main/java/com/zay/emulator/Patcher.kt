@@ -101,7 +101,9 @@ object Patcher {
         val r = Reader(p, 4)
         r.size()
         val out = ByteArray(r.size())
-        r.at += r.size()
+        // Skip the metadata. Read its length first, because reading it also moves the position.
+        val metadata = r.size()
+        r.at += metadata
         var at = 0
         var source = 0
         var target = 0

@@ -2,6 +2,7 @@ package com.zay.emulator
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.text.InputType
@@ -20,24 +21,61 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     private val back = activity.label("Back", 14f, ACCENT)
     private var onMain = true
 
+    private val scroll = ScrollView(activity).apply { isVerticalScrollBarEnabled = false }
+    /** In landscape the preview, tabs and exit button sit in their own column. */
+    private var side: LinearLayout? = null
+    private var wide = false
+
     init {
         visibility = View.GONE
         isClickable = true
         setBackgroundColor(Color.argb(248, Color.red(BG), Color.green(BG), Color.blue(BG)))
-        val panel = column().apply { setPadding(dp(20), dp(24), dp(20), dp(20)) }
-        val top = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(heading.apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(back.apply {
+        heading.maxLines = 2
+        back.apply {
             background = activity.pill(CARD)
             setPadding(dp(18), dp(9), dp(18), dp(9))
             tap { goBack() }
-        })
-        panel.addView(top, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
-        panel.addView(ScrollView(activity).apply {
-            isVerticalScrollBarEnabled = false
-            addView(body)
-        }, LinearLayout.LayoutParams(-1, 0, 1f))
-        addView(panel, LayoutParams(dp(520).coerceAtMost(resources.displayMetrics.widthPixels), -1, Gravity.CENTER_HORIZONTAL))
+        }
+        scroll.addView(body)
+        build()
+    }
+
+    private fun detach(view: View) = (view.parent as? android.view.ViewGroup)?.removeView(view)
+
+    private fun build() {
+        wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        removeAllViews()
+        listOf(heading, back, scroll).forEach { detach(it) }
+        val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(heading.apply { textSize = if (wide) 16f else 20f }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(back)
+        if (wide) {
+            val panel = LinearLayout(context).apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
+            val left = column()
+            left.addView(top, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            val extras = column()
+            side = extras
+            left.addView(ScrollView(context).apply {
+                isVerticalScrollBarEnabled = false
+                addView(extras)
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            panel.addView(left, LinearLayout.LayoutParams(dp(290), -1))
+            panel.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(16) })
+            addView(panel, LayoutParams(-1, -1))
+        } else {
+            side = null
+            val panel = column().apply { setPadding(dp(20), dp(24), dp(20), dp(20)) }
+            panel.addView(top, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+            panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(panel, LayoutParams(minOf(dp(520), resources.displayMetrics.widthPixels), -1, Gravity.CENTER_HORIZONTAL))
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if ((newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) == wide) return
+        build()
+        if (visibility == View.VISIBLE) main()
     }
 
     private fun dp(v: Int) = context.dp(v)
@@ -72,17 +110,20 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
 
     private fun main() {
         page(activity.gameTitle, true)
+        val extras = side
+        extras?.removeAllViews()
+        fun top(view: View, gap: Int) = (extras ?: body).addView(view,
+            LinearLayout.LayoutParams(-1, view.layoutParams?.height ?: -2).apply { bottomMargin = dp(gap) })
         activity.frame?.let { shot ->
-            add(ImageView(context).apply {
+            top(ImageView(context).apply {
                 setImageBitmap(shot)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 background = context.pill(CARD, 18)
                 setPadding(dp(8), dp(8), dp(8), dp(8))
-                layoutParams = LinearLayout.LayoutParams(-1, dp(120))
-                adjustViewBounds = false
+                layoutParams = LinearLayout.LayoutParams(-1, dp(if (wide) 130 else 120))
             }, 10)
         }
-        add(tabs(), 12)
+        top(tabs(), 12)
         when (tab) {
             "Saves" -> savesTab()
             "Cheats" -> cheatList()
@@ -101,8 +142,12 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             }
             else -> quickTab()
         }
-        wide("Exit to library") {
+        val exit = wide("Exit to library") {
             if (context.on("confirmExit")) ask("Exit game?", "", "Exit") { activity.finish() } else activity.finish()
+        }
+        if (extras != null) {
+            body.removeView(exit)
+            extras.addView(exit, LinearLayout.LayoutParams(-1, -2))
         }
     }
 

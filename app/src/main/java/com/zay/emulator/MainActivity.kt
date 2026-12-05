@@ -2,6 +2,7 @@ package com.zay.emulator
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -78,28 +79,58 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = BG
         window.decorView.setBackgroundColor(BG)
         tab = savedInstanceState?.getInt("tab") ?: 0
-        val root = column().apply {
+        build()
+    }
+
+    private var wide = false
+
+    /** Portrait stacks header, page and bottom bar. Landscape puts the header and navigation down the side. */
+    private fun build() {
+        wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val root = LinearLayout(this).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             background = AuroraDrawable(BG, ACCENT)
-            setPadding(dp(20), dp(20), dp(20), dp(14))
+            setPadding(dp(if (wide) 16 else 20), dp(if (wide) 10 else 20), dp(if (wide) 16 else 20), dp(if (wide) 10 else 14))
         }
 
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val logo = if (wide) 36 else 48
         header.addView(ImageView(this).apply { setImageResource(R.drawable.logo); background = pill(CARD, 14) },
-            LinearLayout.LayoutParams(dp(48), dp(48)))
-        header.addView(label("Lumière", 26f, LIGHT), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(14) })
+            LinearLayout.LayoutParams(dp(logo), dp(logo)))
+        header.addView(label("Lumière", if (wide) 18f else 26f, LIGHT),
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(if (wide) 8 else 14) })
         header.addView(label("v$version", 12f, MUTED).apply {
             background = pill(BG)
-            setPadding(dp(10), dp(3), dp(10), dp(3))
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
-        root.addView(header)
-        root.addView(View(this).apply { setBackgroundColor(LINE) },
-            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(16); bottomMargin = dp(16) })
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
 
         content = column()
-        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(navBar())
+        if (wide) {
+            val rail = column()
+            rail.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            rail.addView(ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                addView(navBar())
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(rail, LinearLayout.LayoutParams(dp(180), -1))
+            root.addView(content, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(16) })
+        } else {
+            root.addView(header)
+            root.addView(View(this).apply { setBackgroundColor(LINE) },
+                LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(16); bottomMargin = dp(16) })
+            root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(navBar())
+        }
         setContentView(root)
         header.enter()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if ((newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) == wide) return
+        files.hide()
+        build()
+        show(tab)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -116,6 +147,7 @@ class MainActivity : ComponentActivity() {
 
     private fun navBar(): View {
         val names = listOf("Home", "Files", "Settings", "About")
+        if (wide) return sideNav(names)
         val frame = FrameLayout(this).apply { background = pill(CARD, 32); setPadding(dp(8), dp(8), dp(8), dp(8)) }
         indicator = View(this).apply { background = pill(LINE, 24) }
         frame.addView(indicator, FrameLayout.LayoutParams(0, dp(48)))
@@ -135,6 +167,22 @@ class MainActivity : ComponentActivity() {
             }
         }
         return frame
+    }
+
+    private fun sideNav(names: List<String>): View {
+        val rail = column()
+        fun paint() = (0 until rail.childCount).forEach {
+            rail.getChildAt(it).background = if (it == tab) pill(ACCENT, 16) else null
+        }
+        names.forEachIndexed { i, name ->
+            rail.addView(label(name, 14f, LIGHT).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, dp(16), 0)
+                setOnClickListener { if (tab != i) { show(i); paint() } }
+            }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(4) })
+        }
+        paint()
+        return rail
     }
 
     private fun slide(animated: Boolean) {
@@ -249,9 +297,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun grid(target: LinearLayout, games: List<File>) {
-        games.chunked(2).forEach { pair ->
+        val columns = if (wide) 4 else 2
+        games.chunked(columns).forEach { pair ->
             val line = LinearLayout(this)
-            for (i in 0..1) {
+            for (i in 0 until columns) {
                 val rom = pair.getOrNull(i)
                 val cell = if (rom == null) View(this) else column().apply {
                     background = pill(CARD, 20)
