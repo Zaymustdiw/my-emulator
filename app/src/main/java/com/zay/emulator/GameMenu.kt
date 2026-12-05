@@ -159,31 +159,6 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         }
     }
 
-    private fun main() {
-        page(activity.gameTitle, true)
-        val cheats = activity.cheats.load()
-        section("Progress", listOf(
-            tile("Save state", "6 slots") { slots(true) },
-            tile("Load state", "") { slots(false) },
-            tile("Cheats", "${cheats.count { it.enabled }} on") { cheatList() },
-        ))
-        section("Tools", listOf(
-            tile("Speed", "${activity.speed}x") { speed() },
-            tile("Screenshot", "Save picture") { activity.screenshot() },
-            tile("Sound", if (activity.soundOn) "On" else "Off") { activity.toggleSound(); main() },
-            tile("Screen filter", context.setting("filter")) { cycleFilter() },
-            tile("Edit layout", "Move buttons") { close(); activity.editLayout() },
-            tile("Reset layout", "Default") { activity.resetLayout(); close() },
-        ))
-        section("Game", listOf(
-            tile("Resume", "") { close() },
-            tile("Restart", "") { ask("Restart the game?", "Unsaved progress is lost.", "Restart") { activity.restart(); close() } },
-            tile("Exit", "To library") {
-                if (context.on("confirmExit")) ask("Exit game?", "", "Exit") { activity.finish() } else activity.finish()
-            },
-        ))
-    }
-
     private fun ask(title: String, message: String, yes: String, action: () -> Unit) {
         AlertDialog.Builder(context).setTitle(title).setMessage(message.ifEmpty { null })
             .setPositiveButton(yes) { _, _ -> action() }
