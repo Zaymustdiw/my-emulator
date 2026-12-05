@@ -1,6 +1,5 @@
 package com.zay.emulator
 
-import android.app.AlertDialog
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.View
@@ -16,6 +15,14 @@ import com.swordfish.libretrodroid.GLRetroViewData
 import com.swordfish.libretrodroid.ShaderConfig
 import com.swordfish.libretrodroid.Variable
 import com.swordfish.libretrodroid.ViewportAlignment
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.view.PixelCopy
+import com.swordfish.libretrodroid.LibretroDroid
 import java.io.File
 
 class GameActivity : ComponentActivity() {
@@ -24,7 +31,17 @@ class GameActivity : ComponentActivity() {
     private lateinit var name: String
     private var startEditing = {}
     private var cancelEditing = {}
-    private val prefs by lazy { getSharedPreferences("cheats", MODE_PRIVATE) }
+    private lateinit var overlay: GameMenu
+    private lateinit var speedButton: TextView
+    private var frame: Bitmap? = null
+    val cheats by lazy { CheatStore(this, name) }
+    val gameTitle: String by lazy {
+        getSharedPreferences("library", MODE_PRIVATE).getString("title.$name", null) ?: name.substringBeforeLast('.')
+    }
+    var speed = 1
+        private set
+    var soundOn = true
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,10 +57,7 @@ class GameActivity : ComponentActivity() {
             coreFilePath = "${applicationInfo.nativeLibraryDir}/libmgba.so"
             gameFilePath = File(filesDir, "roms/$name").absolutePath
             saveRAMState = file("srm").takeIf { it.exists() }?.readBytes()
-            shader = when (setting("filter")) {
-                "Sharp" -> ShaderConfig.Sharp; "LCD" -> ShaderConfig.LCD; "CRT" -> ShaderConfig.CRT
-                else -> ShaderConfig.Default
-            }
+            shader = filter()
             viewportAlignment = when (setting("align")) {
                 "Top" -> ViewportAlignment.TOP; "Bottom" -> ViewportAlignment.BOTTOM
                 else -> ViewportAlignment.CENTER
@@ -62,7 +76,8 @@ class GameActivity : ComponentActivity() {
         game = GLRetroView(this, data)
         lifecycle.addObserver(game)
         game.keepScreenOn = on("awake")
-        game.audioEnabled = on("sound")
+        soundOn = on("sound")
+        game.audioEnabled = soundOn
         pad = GamePad(this) { action, key -> game.sendKeyEvent(action, key) }
 
         val bar = LinearLayout(this)
@@ -74,21 +89,16 @@ class GameActivity : ComponentActivity() {
             bar.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         }
         tool("Menu") { menu() }
-        tool("Speed 1x") {
-            game.frameSpeed = if (game.frameSpeed == 1) setting("ffSpeed").dropLast(1).toInt() else 1
-            game.audioEnabled = on("sound") && !(on("ffMute") && game.frameSpeed > 1)
-            it.text = "Speed ${game.frameSpeed}x"
-        }
+        tool("Speed 1x") { applySpeed(if (speed == 1) setting("ffSpeed").dropLast(1).toInt() else 1) }
+        speedButton = bar.getChildAt(1) as TextView
 
         if (on("quick")) {
             tool("Quick save") {
-                runCatching { file("quick").writeBytes(game.serializeState()) }
-                    .fold({ toast("Saved") }, { toast("Save failed") })
+                capture { saveState(file("quick")) }
             }
             tool("Quick load") {
                 val q = file("quick")
-                if (!q.exists()) toast("No quick save yet")
-                else toast(if (game.unserializeState(q.readBytes())) "Loaded" else "Load failed")
+                if (q.exists()) loadState(q) else toast("No quick save yet")
             }
         }
 
@@ -124,6 +134,8 @@ class GameActivity : ComponentActivity() {
             addView(pad, FrameLayout.LayoutParams(-1, -1))
             addView(bars, FrameLayout.LayoutParams(-1, -2))
         }
+        overlay = GameMenu(this)
+        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         root.addOnLayoutChangeListener { _, l, t, r, btm, _, _, _, _ -> root.post { arrange(r - l, btm - t, bars) } }
         setContentView(root)
 
@@ -134,13 +146,17 @@ class GameActivity : ComponentActivity() {
                 applied = true
                 val auto = file("auto")
                 if (on("autoLoad") && auto.exists()) runCatching { game.unserializeState(auto.readBytes()) }
-                applyCheat()
+                applyCheats()
             }
         }, 1500)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (pad.editing) cancelEditing() else menu()
+                when {
+                    overlay.visibility == View.VISIBLE -> overlay.goBack()
+                    pad.editing -> cancelEditing()
+                    else -> menu()
+                }
             }
         })
     }
@@ -193,86 +209,112 @@ class GameActivity : ComponentActivity() {
         if (::pad.isInitialized) pad.release()
     }
 
-    private fun file(ext: String) = File(filesDir, "$name.$ext")
+    fun file(ext: String) = File(filesDir, "$name.$ext")
     // Slot 1 keeps the file name used by the first version
-    private fun slot(n: Int) = file(if (n == 1) "state" else "state$n")
+    fun slot(n: Int) = file(if (n == 1) "state" else "state$n")
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     private fun menu() {
         pad.release()
-        game.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-        val items = arrayOf("Resume", "Save state", "Load state", "Cheat code", "Restart game", "Exit to library",
-            "Edit button layout", "Reset button layout")
-        AlertDialog.Builder(this).setTitle(name.substringBeforeLast('.'))
-            .setItems(items) { _, i ->
-                when (i) {
-                    1 -> slots(true)
-                    2 -> slots(false)
-                    3 -> cheat()
-                    4 -> game.reset()
-                    5 -> if (on("confirmExit")) confirmExit() else finish()
-                }
-                if (i == 6) startEditing()
-                if (i == 7) pad.resetLayout()
-                if (i == 0 || i == 4 || i == 7) play()
+        // Grab the picture for save previews before pausing
+        capture {
+            if (!isDestroyed) {
+                game.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                overlay.open()
             }
-            .setOnCancelListener { play() }
-            .show()
+        }
     }
 
-    private fun confirmExit() {
-        AlertDialog.Builder(this).setTitle("Exit game?")
-            .setPositiveButton("Exit") { _, _ -> finish() }
-            .setNegativeButton("Stay") { _, _ -> play() }
-            .setOnCancelListener { play() }
-            .show()
+    private fun capture(then: () -> Unit) {
+        if (game.width <= 0 || game.height <= 0) return then()
+        val bitmap = Bitmap.createBitmap(game.width, game.height, Bitmap.Config.ARGB_8888)
+        runCatching {
+            PixelCopy.request(game, bitmap, { result ->
+                frame = if (result == PixelCopy.SUCCESS) bitmap else null
+                then()
+            }, Handler(Looper.getMainLooper()))
+        }.onFailure { then() }
     }
 
-    private fun play() {
+    fun play() {
         game.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
     }
 
-    private fun slots(saving: Boolean) {
-        val items = Array(3) { "Slot ${it + 1}" + if (slot(it + 1).exists()) "  -  used" else "  -  empty" }
-        AlertDialog.Builder(this).setTitle(if (saving) "Save to" else "Load from")
-            .setItems(items) { _, i ->
-                val target = slot(i + 1)
-                if (saving) {
-                    runCatching { target.writeBytes(game.serializeState()) }
-                        .fold({ toast("State saved") }, { toast("Save failed") })
-                } else if (target.exists()) {
-                    toast(if (game.unserializeState(target.readBytes())) "State loaded" else "Load failed")
-                } else toast("That slot is empty")
-                play()
-            }
-            .setOnCancelListener { play() }
-            .show()
-    }
-
-    private fun cheat() {
-        val input = EditText(this).apply {
-            hint = "Cheat code (join lines with +)"
-            setText(prefs.getString(name, ""))
+    fun saveState(target: File) {
+        runCatching { target.writeBytes(game.serializeState()) }.onFailure { return toast("Save failed") }
+        val picture = File(target.path + ".png")
+        val shot = frame
+        if (shot == null) picture.delete()
+        else runCatching {
+            val small = Bitmap.createScaledBitmap(shot, 240, maxOf(1, 240 * shot.height / shot.width), true)
+            picture.outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        AlertDialog.Builder(this).setTitle("Cheat code").setView(input)
-            .setPositiveButton("Enable") { _, _ ->
-                prefs.edit().putString(name, input.text.toString().trim()).apply()
-                applyCheat()
-                play()
-            }
-            .setNegativeButton("Turn off") { _, _ ->
-                prefs.edit().remove(name).apply()
-                game.setCheat(0, false, "")
-                play()
-            }
-            .setOnCancelListener { play() }
-            .show()
+        toast("State saved")
     }
 
-    private fun applyCheat() {
-        val code = prefs.getString(name, "").orEmpty()
-        if (code.isNotEmpty() && !isDestroyed) game.setCheat(0, true, code)
+    fun loadState(source: File) {
+        val ok = runCatching { game.unserializeState(source.readBytes()) }.getOrDefault(false)
+        toast(if (ok) "State loaded" else "Load failed")
     }
+
+    fun screenshot() {
+        val shot = frame ?: return toast("Could not capture the screen")
+        val title = "Lumiere_${System.currentTimeMillis()}.png"
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, title)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Lumiere")
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+                contentResolver.openOutputStream(uri)!!.use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } else {
+                File(getExternalFilesDir(null), title).outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }.fold({ toast("Screenshot saved") }, { toast("Screenshot failed") })
+    }
+
+    fun applySpeed(value: Int) {
+        speed = value
+        game.frameSpeed = value
+        game.audioEnabled = soundOn && !(on("ffMute") && value > 1)
+        speedButton.text = "Speed ${value}x"
+    }
+
+    fun toggleSound() {
+        soundOn = !soundOn
+        game.audioEnabled = soundOn && !(on("ffMute") && speed > 1)
+    }
+
+    private fun filter() = when (setting("filter")) {
+        "Sharp" -> ShaderConfig.Sharp; "LCD" -> ShaderConfig.LCD; "CRT" -> ShaderConfig.CRT
+        else -> ShaderConfig.Default
+    }
+
+    fun applyFilter() {
+        game.shader = filter()
+    }
+
+    /** Clears every cheat in the core, then sets the enabled ones again. */
+    fun applyCheats() {
+        if (isDestroyed) return
+        val enabled = cheats.load().filter { it.enabled }
+        game.queueEvent {
+            runCatching {
+                LibretroDroid.resetCheat()
+                enabled.forEachIndexed { i, cheat -> LibretroDroid.setCheat(i, true, cheat.code) }
+            }
+        }
+    }
+
+    fun restart() {
+        game.reset()
+        applyCheats()
+    }
+
+    fun editLayout() = startEditing()
+    fun resetLayout() = pad.resetLayout()
 
     private var startedAt = 0L
 
