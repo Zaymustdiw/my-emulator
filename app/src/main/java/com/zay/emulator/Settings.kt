@@ -73,12 +73,30 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("idle", "Idle loop optimisation", listOf("Remove Known", "Detect and Remove", "Don't Remove"), note = "Reduce wasted processor work"),
     ),
     "Appearance" to listOf(
-        Opt("accent", "Accent colour", listOf("Aqua", "Violet", "Coral", "Rose", "Sky"), note = "Highlight colour"),
+        Opt("theme", "App theme", THEMES.keys.toList(), note = "Background, cards and colours"),
+        Opt("accent", "Accent colour", listOf("Theme") + ACCENTS.keys, note = "Theme keeps the matching colour"),
         Opt("black", "Pure black background", OFF_ON, note = "Best on OLED screens"),
+        Opt("backdrop", "Background style", listOf("Aurora", "Gradient", "Orbs", "Plain"), note = "What sits behind the glass"),
+        Opt("drift", "Moving background", OFF_ON, note = "Slow motion on the main screen, uses more battery"),
+        Opt("glassLevel", "Glass strength", listOf("Subtle", "Normal", "Bold"), "Normal", note = "How visible the panels are"),
+        Opt("corners", "Corner shape", listOf("Round", "Soft", "Sharp"), note = "Cards and buttons"),
+        Opt("font", "Font", listOf("Default", "Light", "Condensed", "Serif", "Mono"), note = "Text style"),
+        Opt("textSize", "Text size", listOf("Small", "Normal", "Large"), "Normal", note = "Size of menu text"),
         Opt("animations", "Menu animations", ON_OFF, note = "Motion and light effects"),
+    ),
+    "Touch effects" to listOf(
+        Opt("glow", "Finger glow", listOf("Accent", "Theme", "Rainbow", "White", "Off"), note = "Follows your finger until you lift it"),
+        Opt("glowSize", "Glow size", listOf("Small", "Normal", "Large"), "Normal", note = "Spread of the light"),
+        Opt("glowTrail", "Glow trail", ON_OFF, note = "A fading tail while swiping"),
+    ),
+    "Library" to listOf(
         Opt("sort", "Sort games by", listOf("Recently played", "Name"), note = "Order of your library"),
         Opt("view", "Library view", listOf("List", "Grid"), note = "Grid shows large cover art"),
+        Opt("columns", "Grid columns", listOf("Auto", "2", "3", "4", "5"), note = "Games per row"),
         Opt("cards", "Game card size", listOf("Comfortable", "Compact"), note = "Spacing in the library"),
+        Opt("continueCard", "Continue playing card", ON_OFF, note = "Shortcut above the library"),
+        Opt("details", "Game details", ON_OFF, note = "Size and play time in the list"),
+        Opt("startTab", "Open app on", listOf("Home", "Files", "Settings"), note = "First page you see"),
     ),
 )
 

@@ -1,5 +1,6 @@
 package com.zay.emulator
 
+import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.Configuration
@@ -11,6 +12,7 @@ import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.OvershootInterpolator
 import android.widget.*
@@ -78,18 +80,38 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = BG
         window.navigationBarColor = BG
         window.decorView.setBackgroundColor(BG)
-        tab = savedInstanceState?.getInt("tab") ?: 0
+        tab = savedInstanceState?.getInt("tab") ?: listOf("Home", "Files", "Settings").indexOf(setting("startTab"))
         build()
     }
 
     private var wide = false
+    private var aurora: AuroraDrawable? = null
+    private var drifting: ValueAnimator? = null
+    private val hover by lazy { HoverLight(resources.displayMetrics.density) }
+
+    private fun moveBackground() {
+        drifting?.cancel()
+        drifting = if (ANIMATE && on("drift") && BACKDROP != "Plain") aurora?.animateDrift() else null
+    }
+
+    // Watching every touch here keeps the glow alive even when a list takes over the swipe
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        hover.touch(event.actionMasked, event.x, event.y)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onPause() {
+        drifting?.cancel()
+        hover.clear()
+        super.onPause()
+    }
 
     /** Portrait stacks header, page and bottom bar. Landscape puts the header and navigation down the side. */
     private fun build() {
         wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val root = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            background = AuroraDrawable(BG, ACCENT)
+            background = AuroraDrawable(BG, ACCENT).also { aurora = it }
             setPadding(dp(if (wide) 16 else 20), dp(if (wide) 10 else 20), dp(if (wide) 16 else 20), dp(if (wide) 10 else 14))
         }
 
@@ -122,6 +144,7 @@ class MainActivity : ComponentActivity() {
             root.addView(navBar())
         }
         setContentView(root)
+        moveBackground()
         header.enter()
     }
 
@@ -140,6 +163,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        window.decorView.foreground = hover
+        moveBackground()
         show(tab)
     }
 
@@ -256,7 +281,7 @@ class MainActivity : ComponentActivity() {
         if (collection != "All" && collection !in groups) collection = "All"
         // "Continue playing" sits above the library
         val last = all.firstOrNull { it.name == library.getString("last", null) }
-        if (last != null && query.isEmpty()) target.addView(column().apply {
+        if (last != null && query.isEmpty() && on("continueCard")) target.addView(column().apply {
             background = pill(ACCENT, 24)
             setPadding(dp(20), dp(18), dp(20), dp(18))
             addView(label("CONTINUE PLAYING", 11f, ACCENT).apply { letterSpacing = 0.14f })
@@ -285,7 +310,7 @@ class MainActivity : ComponentActivity() {
                 }, LinearLayout.LayoutParams(dp(64), dp(52)))
                 addView(column().apply {
                     addView(label(title(rom), 16f, LIGHT))
-                    addView(label((if (favourite(rom)) "Favourite  |  " else "") + "GBA  |  %.1f MB  |  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
+                    if (on("details")) addView(label((if (favourite(rom)) "Favourite  |  " else "") + "GBA  |  %.1f MB  |  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
                 addView(label("Play", 13f, ACCENT))
                 tap(20) { play(rom) }
@@ -297,7 +322,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun grid(target: LinearLayout, games: List<File>) {
-        val columns = if (wide) 4 else 2
+        val columns = setting("columns").toIntOrNull() ?: if (wide) 4 else 2
         games.chunked(columns).forEach { pair ->
             val line = LinearLayout(this)
             for (i in 0 until columns) {
@@ -347,7 +372,7 @@ class MainActivity : ComponentActivity() {
 
     private fun settingsPage() {
         val view = SettingsView(this) { key ->
-            if (key in listOf("accent", "black", "animations", "reset")) recreate()
+            if (key == "reset" || SECTIONS.first { it.first == "Appearance" }.second.any { it.key == key } || key.startsWith("glow")) recreate()
         }
         val layouts = getSharedPreferences("layout", MODE_PRIVATE)
         val studio = column().apply {

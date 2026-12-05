@@ -3,6 +3,9 @@ package com.zay.emulator
 import android.animation.ValueAnimator
 import android.graphics.*
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import android.view.MotionEvent
+import kotlin.math.sin
 
 /** Paints one clean glass shape: a tinted body, a soft top light and a thin rim. No stacked inner shapes. */
 fun drawGlass(canvas: Canvas, paint: Paint, box: RectF, radius: Float, tint: Int, strength: Float, lit: Boolean,
@@ -51,7 +54,7 @@ class GlassDrawable(private val radius: Float, private val tint: Int = Color.WHI
         path.reset()
         path.addRoundRect(box, r, r, Path.Direction.CW)
         fun a(alpha: Int, color: Int = Color.WHITE) =
-            Color.argb((alpha * 0.75f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+            Color.argb((alpha * GLASS).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
         shaders = listOf(
             LinearGradient(0f, box.top, 0f, box.bottom, a(46, tint), a(20, tint), Shader.TileMode.CLAMP),
             LinearGradient(0f, box.top, 0f, box.top + box.height() * 0.55f, a(34), a(0), Shader.TileMode.CLAMP),
@@ -85,11 +88,28 @@ class AuroraDrawable(private val base: Int, private val glow: Int) : Drawable() 
         val w = bounds.width().toFloat()
         val h = bounds.height().toFloat()
         if (w <= 0 || h <= 0) return
-        listOf(Triple(w * (0.9f - 0.35f * drift), h * (0.12f + 0.12f * drift), glow), Triple(w * 0.4f * drift, h * (0.82f - 0.1f * drift), Color.parseColor("#7A5CE0"))).forEach { (x, y, c) ->
-            paint.shader = RadialGradient(x, y, w * 0.85f, Color.argb(60, Color.red(c), Color.green(c), Color.blue(c)),
-                Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        fun tint(c: Int, alpha: Int) = Color.argb(alpha, Color.red(c), Color.green(c), Color.blue(c))
+        fun pool(x: Float, y: Float, radius: Float, c: Int, alpha: Int) {
+            paint.shader = RadialGradient(x, y, radius, tint(c, alpha), Color.TRANSPARENT, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, 0f, w, h, paint)
         }
+        when (BACKDROP) {
+            "Aurora" -> {
+                pool(w * (0.9f - 0.35f * drift), h * (0.12f + 0.12f * drift), w * 0.85f, glow, 60)
+                pool(w * 0.4f * drift, h * (0.82f - 0.1f * drift), w * 0.85f, SECOND, 60)
+            }
+            "Gradient" -> {
+                paint.shader = LinearGradient(0f, 0f, w * (0.3f + 0.7f * drift), h,
+                    intArrayOf(tint(glow, 55), Color.TRANSPARENT, tint(SECOND, 80)), null, Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, 0f, w, h, paint)
+            }
+            "Orbs" -> for (i in 0 until 6) {
+                val x = w * ((i * 0.37f + 0.1f) % 1f)
+                val y = h * ((i * 0.23f + 0.08f) % 1f) + h * 0.06f * drift * (if (i % 2 == 0) 1 else -1)
+                pool(x, y, w * (0.18f + 0.05f * (i % 3)), if (i % 2 == 0) glow else SECOND, 75)
+            }
+        }
+        paint.shader = null
     }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(filter: ColorFilter?) {}
@@ -152,6 +172,65 @@ class TouchLight(private val corner: Float, private val color: Int) : Drawable()
             paint.shader = null
         }
         canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** Light that stays under the finger for as long as it is down, including while a list is scrolling. */
+class HoverLight(private val density: Float) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trail = ArrayDeque<PointF>()
+    private var x = 0f
+    private var y = 0f
+    private var amount = 0f
+    private var held = false
+    private var last = 0L
+
+    fun touch(action: Int, px: Float, py: Float) {
+        when (action) {
+            MotionEvent.ACTION_DOWN -> { held = true; trail.clear(); x = px; y = py; last = 0L }
+            MotionEvent.ACTION_MOVE -> { x = px; y = py }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> held = false
+        }
+        invalidateSelf()
+    }
+
+    fun clear() {
+        held = false
+        amount = 0f
+        trail.clear()
+        invalidateSelf()
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (!ANIMATE || GLOW == "Off" || (!held && amount <= 0f)) return
+        val now = SystemClock.uptimeMillis()
+        val step = if (last == 0L) 16L else (now - last).coerceIn(1L, 50L)
+        last = now
+        amount = (amount + if (held) step / 120f else -step / 380f).coerceIn(0f, 1f)
+        if (amount <= 0f) { trail.clear(); return }
+        trail.addLast(PointF(x, y))
+        while (trail.size > if (GLOW_TRAIL) 10 else 1) trail.removeFirst()
+        val color = when (GLOW) {
+            "Rainbow" -> Color.HSVToColor(floatArrayOf((now / 12L % 360L).toFloat(), 0.6f, 1f))
+            "White" -> Color.WHITE
+            "Theme" -> SECOND
+            else -> ACCENT
+        }
+        // A slow breathing pulse keeps the light alive while the finger rests
+        val radius = 74f * density * GLOW_SIZE * (1f + 0.07f * sin(now / 260.0).toFloat())
+        trail.forEachIndexed { i, p ->
+            val share = (i + 1f) / trail.size
+            val head = i == trail.lastIndex
+            drawGlow(canvas, paint, p.x, p.y, radius * (0.4f + 0.6f * share), color,
+                amount * if (head) 0.55f else 0.14f * share)
+        }
+        drawGlow(canvas, paint, x, y, radius * 0.35f, Color.WHITE, amount * 0.25f)
+        invalidateSelf()
     }
 
     override fun setAlpha(alpha: Int) {}

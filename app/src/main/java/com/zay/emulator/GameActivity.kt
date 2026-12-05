@@ -1,5 +1,6 @@
 package com.zay.emulator
 
+import android.graphics.Color
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.View
@@ -231,6 +232,7 @@ class GameActivity : ComponentActivity() {
         if (!on("rewind")) history.clear()
         rewindButton?.visibility = if (on("rewind")) View.VISIBLE else View.GONE
         loadTheme()
+        overlay.setBackgroundColor(Color.argb(248, Color.red(BG), Color.green(BG), Color.blue(BG)))
         // The pad reads its options when created, so swap in a fresh one
         val index = root.indexOfChild(pad)
         val params = pad.layoutParams
@@ -429,6 +431,19 @@ class GameActivity : ComponentActivity() {
     }
 
     /** Applies the user's controller mapping before the game sees the key. */
+    private val hover by lazy { HoverLight(resources.displayMetrics.density) }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (::overlay.isInitialized && overlay.visibility == View.VISIBLE) {
+            window.decorView.foreground = hover
+            hover.touch(event.actionMasked, event.x, event.y)
+        } else if (event.actionMasked == MotionEvent.ACTION_DOWN) hover.clear()
+        val handled = super.dispatchTouchEvent(event)
+        // Closing the menu must not leave light behind over the game
+        if (::overlay.isInitialized && overlay.visibility != View.VISIBLE) hover.clear()
+        return handled
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val mapped = Gamepad.mapped(this, event.keyCode)
         if (mapped != null && ::overlay.isInitialized && overlay.visibility != View.VISIBLE) {
