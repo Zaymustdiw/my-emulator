@@ -249,6 +249,12 @@ class FilesPage(private val activity: ComponentActivity) {
             }
         })
         if (isGame(file)) actions.add("Import .sav for this game" to { savTarget = file; savPicker.launch(arrayOf("*/*")) })
+        if (file.extension.lowercase() in listOf("srm", "sav")) {
+            actions.add("Edit values" to { SaveEditor(activity, file) { draw() }.show() })
+        }
+        if (isGame(file) && File(root, "${file.name}.srm").exists()) {
+            actions.add("Edit this game's save" to { SaveEditor(activity, File(root, "${file.name}.srm")) { draw() }.show() })
+        }
         if (file.extension == "srm") actions.add("Export as .sav" to {
             exporting = file
             exporter.launch(file.name.removeSuffix(".srm").substringBeforeLast('.') + ".sav")

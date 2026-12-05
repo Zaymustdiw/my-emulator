@@ -82,7 +82,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
                 adjustViewBounds = false
             }, 10)
         }
-        add(context.choiceRow(listOf("Quick", "Saves", "Cheats", "Memory", "Settings"), tab) { tab = it; main() }, 12)
+        add(tabs(), 12)
         when (tab) {
             "Saves" -> savesTab()
             "Cheats" -> cheatList()
@@ -92,6 +92,22 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         }
         wide("Exit to library") {
             if (context.on("confirmExit")) ask("Exit game?", "", "Exit") { activity.finish() } else activity.finish()
+        }
+    }
+
+    /** Five equal icon tabs, so nothing runs off the screen. */
+    private fun tabs() = LinearLayout(context).apply {
+        val icons = listOf("Quick" to R.drawable.ic_quick, "Saves" to R.drawable.ic_save, "Cheats" to R.drawable.ic_cheats,
+            "Memory" to R.drawable.ic_memory, "Settings" to R.drawable.ic_settings)
+        icons.forEach { (title, icon) ->
+            val selected = title == tab
+            addView(View(context).apply {
+                background = if (selected) context.rounded(ACCENT) else context.pill(CARD, 16)
+                contentDescription = title
+                foreground = context.getDrawable(icon)!!.mutate().apply { setTint(if (selected) BG else LIGHT) }
+                foregroundGravity = Gravity.CENTER
+                setOnClickListener { tab = title; main() }
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
     }
 

@@ -28,7 +28,7 @@ jobs:
       # Retry because the package servers sometimes answer 429
       - run: |
           for i in 1 2 3; do
-            gradle assembleDebug --no-daemon && exit 0
+            gradle testDebugUnitTest assembleDebug --no-daemon && exit 0
             sleep 60
           done
           exit 1
