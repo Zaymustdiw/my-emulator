@@ -1,5 +1,6 @@
 package com.zay.emulator
 
+import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
@@ -18,6 +19,12 @@ import java.util.zip.ZipInputStream
 class MainActivity : ComponentActivity() {
     private val roms by lazy { File(filesDir, "roms").apply { mkdirs() } }
     private var scrollY = 0
+    private var drift: ValueAnimator? = null
+
+    override fun onDestroy() {
+        drift?.cancel()
+        super.onDestroy()
+    }
     private val library by lazy { getSharedPreferences("library", MODE_PRIVATE) }
     private fun title(rom: File) = library.getString("title.${rom.name}", null) ?: rom.nameWithoutExtension
     private fun favourite(rom: File) = library.getBoolean("fav.${rom.name}", false)
@@ -41,7 +48,7 @@ class MainActivity : ComponentActivity() {
         window.decorView.setBackgroundColor(BG)
         tab = savedInstanceState?.getInt("tab") ?: 0
         val root = column().apply {
-            background = AuroraDrawable(BG, ACCENT)
+            background = AuroraDrawable(BG, ACCENT).also { if (ANIMATE) drift = it.animateDrift() }
             setPadding(dp(20), dp(20), dp(20), dp(14))
         }
 
@@ -170,10 +177,10 @@ class MainActivity : ComponentActivity() {
                     background = pill(BG, 14)
                 }, LinearLayout.LayoutParams(dp(52), dp(52)))
                 addView(column().apply {
-                    addView(label((if (favourite(rom)) "★ " else "") + title(rom), 16f, LIGHT))
-                    addView(label("GBA  •  %.1f MB  •  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
+                    addView(label(title(rom), 16f, LIGHT))
+                    addView(label((if (favourite(rom)) "Favourite  |  " else "") + "GBA  |  %.1f MB  |  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
-                addView(label("▶", 14f, ACCENT))
+                addView(label("Play", 13f, ACCENT))
                 tap {
                     rom.setLastModified(System.currentTimeMillis())
                     startActivity(Intent(context, GameActivity::class.java).putExtra("rom", rom.name))

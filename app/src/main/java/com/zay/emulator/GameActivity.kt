@@ -21,6 +21,8 @@ class GameActivity : ComponentActivity() {
     private lateinit var game: GLRetroView
     private lateinit var pad: GamePad
     private lateinit var name: String
+    private var startEditing = {}
+    private var cancelEditing = {}
     private val prefs by lazy { getSharedPreferences("cheats", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,16 +70,16 @@ class GameActivity : ComponentActivity() {
         val bar = LinearLayout(this)
         fun tool(text: String, onClick: (TextView) -> Unit) = label(text, 15f).apply {
             gravity = Gravity.CENTER
-            background = rounded(CARD)
+            background = pill(CARD, 14)
             setPadding(0, dp(10), 0, dp(10))
             setOnClickListener { onClick(this) }
             bar.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         }
-        tool("☰ Menu") { menu() }
-        tool("⏩ 1x") {
+        tool("Menu") { menu() }
+        tool("Speed 1x") {
             game.frameSpeed = if (game.frameSpeed == 1) setting("ffSpeed").dropLast(1).toInt() else 1
             game.audioEnabled = on("sound") && !(on("ffMute") && game.frameSpeed > 1)
-            it.text = "⏩ ${game.frameSpeed}x"
+            it.text = "Speed ${game.frameSpeed}x"
         }
 
         if (on("quick")) {
@@ -92,17 +94,42 @@ class GameActivity : ComponentActivity() {
             }
         }
 
+        val editBar = LinearLayout(this).apply { visibility = View.GONE }
+        fun editTool(text: String, onClick: () -> Unit) = editBar.addView(label(text, 15f).apply {
+            gravity = Gravity.CENTER
+            background = pill(if (text == "Save layout") ACCENT else CARD, 14)
+            setPadding(0, dp(10), 0, dp(10))
+            tap(onClick)
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
+        fun finishEditing(message: String) {
+            pad.editing = false
+            editBar.visibility = View.GONE
+            bar.visibility = View.VISIBLE
+            toast(message)
+            play()
+        }
+        editTool("Save layout") { finishEditing("Layout saved") }
+        editTool("Reset") { pad.resetLayout() }
+        editTool("Cancel") { pad.cancelEdit(); finishEditing("Changes discarded") }
+        startEditing = {
+            bar.visibility = View.GONE
+            editBar.visibility = View.VISIBLE
+            pad.editing = true
+        }
+        cancelEditing = { pad.cancelEdit(); finishEditing("Changes discarded") }
+        val bars = FrameLayout(this).apply { addView(bar); addView(editBar) }
+
         val root: View = if (landscape) FrameLayout(this).apply {
             setBackgroundColor(BG)
             addView(game, FrameLayout.LayoutParams(-1, -1))
             addView(pad, FrameLayout.LayoutParams(-1, -1))
-            addView(bar, FrameLayout.LayoutParams(dp(380), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            addView(bars, FrameLayout.LayoutParams(dp(380), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         } else LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = AuroraDrawable(BG, ACCENT)
             val share = when (setting("screenSize")) { "Small" -> 0.75f; "Large" -> 1.4f; else -> 1f }
             addView(game, LinearLayout.LayoutParams(-1, 0, share))
-            addView(bar)
+            addView(bars)
             addView(pad, LinearLayout.LayoutParams(-1, 0, 1.1f))
         }
         setContentView(root)
@@ -120,10 +147,7 @@ class GameActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (pad.editing) {
-                    pad.editing = false
-                    play()
-                } else menu()
+                if (pad.editing) cancelEditing() else menu()
             }
         })
     }
@@ -147,10 +171,7 @@ class GameActivity : ComponentActivity() {
                     4 -> game.reset()
                     5 -> if (on("confirmExit")) confirmExit() else finish()
                 }
-                if (i == 6) {
-                    pad.editing = true
-                    toast("Drag buttons, then press Back to finish")
-                }
+                if (i == 6) startEditing()
                 if (i == 7) pad.resetLayout()
                 if (i == 0 || i == 4 || i == 7) play()
             }
@@ -171,7 +192,7 @@ class GameActivity : ComponentActivity() {
     }
 
     private fun slots(saving: Boolean) {
-        val items = Array(3) { "Slot ${it + 1}" + if (slot(it + 1).exists()) "  •  used" else "  •  empty" }
+        val items = Array(3) { "Slot ${it + 1}" + if (slot(it + 1).exists()) "  -  used" else "  -  empty" }
         AlertDialog.Builder(this).setTitle(if (saving) "Save to" else "Load from")
             .setItems(items) { _, i ->
                 val target = slot(i + 1)

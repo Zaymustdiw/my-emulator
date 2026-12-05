@@ -1,30 +1,40 @@
 package com.zay.emulator
 
+import android.animation.ValueAnimator
 import android.graphics.*
 import android.graphics.drawable.Drawable
 
-/** Paints a frosted "liquid glass" shape: tinted body, top sheen and a light-catching rim. */
-fun drawGlass(canvas: Canvas, paint: Paint, box: RectF, radius: Float, tint: Int, strength: Float, lit: Boolean) {
+/** Paints one clean glass shape: a tinted body, a soft top light and a thin rim. No stacked inner shapes. */
+fun drawGlass(canvas: Canvas, paint: Paint, box: RectF, radius: Float, tint: Int, strength: Float, lit: Boolean,
+              shape: Path = Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) }) {
     fun a(alpha: Int, color: Int = Color.WHITE) =
         Color.argb((alpha * strength).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
     paint.style = Paint.Style.FILL
     paint.alpha = 255
-    paint.shader = LinearGradient(box.left, box.top, box.right, box.bottom,
-        a(if (lit) 215 else 62, tint), a(if (lit) 120 else 18, tint), Shader.TileMode.CLAMP)
-    canvas.drawRoundRect(box, radius, radius, paint)
-    // Sheen across the upper half
-    val sheen = RectF(box.left + box.width() * 0.08f, box.top + box.height() * 0.05f,
-        box.right - box.width() * 0.08f, box.top + box.height() * 0.48f)
-    paint.shader = LinearGradient(0f, sheen.top, 0f, sheen.bottom, a(80), a(0), Shader.TileMode.CLAMP)
-    canvas.drawRoundRect(sheen, radius * 0.8f, radius * 0.8f, paint)
-    // Rim, bright at the top-left and bottom-right
+    paint.shader = LinearGradient(box.left, box.top, box.left, box.bottom,
+        a(if (lit) 190 else 46, tint), a(if (lit) 110 else 20, tint), Shader.TileMode.CLAMP)
+    canvas.drawPath(shape, paint)
+    // The light fades out smoothly inside the same shape
+    paint.shader = LinearGradient(0f, box.top, 0f, box.top + box.height() * 0.55f, a(34), a(0), Shader.TileMode.CLAMP)
+    canvas.drawPath(shape, paint)
     paint.style = Paint.Style.STROKE
-    paint.strokeWidth = (box.height() * 0.018f).coerceIn(2f, 5f)
+    paint.strokeWidth = 2.5f
     paint.shader = LinearGradient(box.left, box.top, box.right, box.bottom,
-        intArrayOf(a(190), a(25), a(110)), null, Shader.TileMode.CLAMP)
-    canvas.drawRoundRect(box, radius, radius, paint)
+        intArrayOf(a(120), a(28), a(70)), null, Shader.TileMode.CLAMP)
+    canvas.drawPath(shape, paint)
     paint.shader = null
     paint.style = Paint.Style.FILL
+}
+
+/** Soft blurred-looking light around a point. */
+fun drawGlow(canvas: Canvas, paint: Paint, x: Float, y: Float, radius: Float, color: Int, amount: Float) {
+    if (amount <= 0.01f || radius <= 0f) return
+    paint.alpha = 255
+    paint.shader = RadialGradient(x, y, radius,
+        Color.argb((150 * amount).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color)),
+        Color.TRANSPARENT, Shader.TileMode.CLAMP)
+    canvas.drawCircle(x, y, radius, paint)
+    paint.shader = null
 }
 
 class GlassDrawable(private val radius: Float, private val tint: Int = Color.WHITE) : Drawable() {
@@ -41,13 +51,15 @@ class GlassDrawable(private val radius: Float, private val tint: Int = Color.WHI
 
 /** Dark backdrop with two soft colour glows, so the glass has something to show. */
 class AuroraDrawable(private val base: Int, private val glow: Int) : Drawable() {
+    var drift = 0f
+        set(value) { field = value; invalidateSelf() }
     private val paint = Paint()
     override fun draw(canvas: Canvas) {
         canvas.drawColor(base)
         val w = bounds.width().toFloat()
         val h = bounds.height().toFloat()
         if (w <= 0 || h <= 0) return
-        listOf(Triple(w * 0.9f, h * 0.12f, glow), Triple(0f, h * 0.82f, Color.parseColor("#5B6CFF"))).forEach { (x, y, c) ->
+        listOf(Triple(w * (0.9f - 0.35f * drift), h * (0.12f + 0.12f * drift), glow), Triple(w * 0.4f * drift, h * (0.82f - 0.1f * drift), Color.parseColor("#7A5CE0"))).forEach { (x, y, c) ->
             paint.shader = RadialGradient(x, y, w * 0.85f, Color.argb(60, Color.red(c), Color.green(c), Color.blue(c)),
                 Color.TRANSPARENT, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, 0f, w, h, paint)
@@ -57,4 +69,12 @@ class AuroraDrawable(private val base: Int, private val glow: Int) : Drawable() 
     override fun setColorFilter(filter: ColorFilter?) {}
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.OPAQUE
+}
+
+fun AuroraDrawable.animateDrift(): ValueAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+    duration = 9000
+    repeatCount = ValueAnimator.INFINITE
+    repeatMode = ValueAnimator.REVERSE
+    addUpdateListener { drift = it.animatedValue as Float }
+    start()
 }

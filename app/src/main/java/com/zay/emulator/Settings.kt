@@ -54,7 +54,7 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("idle", "Idle loop optimisation", listOf("Remove Known", "Detect and Remove", "Don't Remove")),
     ),
     "Appearance" to listOf(
-        Opt("accent", "Accent colour", listOf("Gold", "Violet", "Mint", "Rose", "Sky")),
+        Opt("accent", "Accent colour", listOf("Aqua", "Violet", "Coral", "Rose", "Sky")),
         Opt("black", "Pure black background", OFF_ON),
         Opt("animations", "Menu animations", ON_OFF),
         Opt("sort", "Sort games by", listOf("Recently played", "Name")),

@@ -5,20 +5,21 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.widget.TextView
 
-var BG = Color.parseColor("#0D0D12")
-var CARD = Color.parseColor("#1B1C25")
-var ACCENT = Color.parseColor("#E0A95A")
+var BG = Color.parseColor("#08131A")
+var CARD = Color.parseColor("#12242D")
+var ACCENT = Color.parseColor("#5EE6D0")
 var ANIMATE = true
 
 fun Context.loadTheme() {
-    BG = if (on("black")) Color.BLACK else Color.parseColor("#0D0D12")
-    CARD = Color.parseColor(if (on("black")) "#111116" else "#1B1C25")
+    BG = if (on("black")) Color.BLACK else Color.parseColor("#08131A")
+    CARD = Color.parseColor(if (on("black")) "#0B1418" else "#12242D")
     ACCENT = Color.parseColor(when (setting("accent")) {
-        "Violet" -> "#9B85FF"; "Mint" -> "#5FD6A8"; "Rose" -> "#F0849C"; "Sky" -> "#6CBDF5"; else -> "#E0A95A"
+        "Violet" -> "#A58BFF"; "Coral" -> "#FF8C7A"; "Rose" -> "#F285B5"; "Sky" -> "#6CBDF5"; else -> "#5EE6D0"
     })
     ANIMATE = on("animations")
 }
@@ -36,9 +37,9 @@ fun Context.rounded(color: Int) = GradientDrawable().apply {
     cornerRadius = dp(14).toFloat()
 }
 
-val MUTED = Color.parseColor("#8E90A3")
-val LIGHT = Color.parseColor("#F4F4F8")
-val LINE = Color.parseColor("#30323F")
+val MUTED = Color.parseColor("#8AA3AD")
+val LIGHT = Color.parseColor("#EEF8F8")
+val LINE = Color.parseColor("#24404B")
 
 fun Context.pill(color: Int, radius: Int = 24) =
     GlassDrawable(dp(radius).toFloat(), if (color == CARD || color == BG) Color.WHITE else color)
@@ -49,8 +50,10 @@ fun View.tap(onClick: () -> Unit) {
     setOnClickListener { onClick() }
     setOnTouchListener { v, e ->
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+            MotionEvent.ACTION_DOWN -> if (ANIMATE) v.animate().scaleX(1.03f).scaleY(1.03f).translationZ(8f).alpha(0.82f)
+                .setDuration(140).start()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).translationZ(0f).alpha(1f)
+                .setInterpolator(OvershootInterpolator(3f)).setDuration(320).start()
         }
         false
     }

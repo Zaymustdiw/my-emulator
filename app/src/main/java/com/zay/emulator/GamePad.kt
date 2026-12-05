@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent.*
@@ -47,8 +48,29 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
     var editing = false
         set(value) {
             field = value
+            if (value) before = saved.all.mapValues { it.value as Float }
             release()
         }
+    private var before = mapOf<String, Float>()
+    private val glow = HashMap<String, Float>()
+
+    fun cancelEdit() {
+        val edit = saved.edit().clear()
+        before.forEach { (k, v) -> edit.putFloat(k, v) }
+        edit.apply()
+        onSizeChanged(width, height, width, height)
+        invalidate()
+    }
+
+    /** Moves a button's glow towards pressed or released and keeps drawing until it settles. */
+    private fun level(id: String, down: Boolean): Float {
+        val target = if (down) 1f else 0f
+        val now = glow[id] ?: 0f
+        val next = if (!ANIMATE || abs(target - now) < 0.02f) target else now + (target - now) * if (down) 0.45f else 0.16f
+        glow[id] = next
+        if (next != target) postInvalidateOnAnimation()
+        return next
+    }
 
     private fun place(id: String) = "${if (width > height * 1.4f) "w" else "p"}.$id"
 
@@ -108,28 +130,36 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
 
     override fun onDraw(canvas: Canvas) {
         val strengthValue = alphaValue / 255f
-        val r = 2.1f * u * scale
-        drawGlass(canvas, paint, RectF(padX - r, padY - r, padX + r, padY + r), r, tint, strengthValue, false)
-        val arm = 0.62f * u * scale
-        val len = 1.85f * u * scale
-        drawGlass(canvas, paint, RectF(padX - len, padY - arm, padX + len, padY + arm), arm * 0.6f, tint, strengthValue, false)
-        drawGlass(canvas, paint, RectF(padX - arm, padY - len, padX + arm, padY + len), arm * 0.6f, tint, strengthValue, false)
-        val arrows = listOf(Triple(KEYCODE_DPAD_UP, "▲", 0f to -1.3f), Triple(KEYCODE_DPAD_DOWN, "▼", 0f to 1.3f),
-            Triple(KEYCODE_DPAD_LEFT, "◀", -1.3f to 0f), Triple(KEYCODE_DPAD_RIGHT, "▶", 1.3f to 0f))
-        arrows.forEach { (key, text, p) ->
-            val x = padX + p.first * u * scale
-            val y = padY + p.second * u * scale
-            if (key in pressed) {
-                val g = 0.55f * u * scale
-                drawGlass(canvas, paint, RectF(x - g, y - g, x + g, y + g), g, activeColor, strengthValue, true)
-            }
-            text(canvas, text, x, y, false)
+        // The D-pad is one merged cross, so no layers overlap
+        val arm = 0.66f * u * scale
+        val len = 2f * u * scale
+        val corner = arm * 0.55f
+        val cross = Path().apply { addRoundRect(padX - len, padY - arm, padX + len, padY + arm, corner, corner, Path.Direction.CW) }
+        cross.op(Path().apply { addRoundRect(padX - arm, padY - len, padX + arm, padY + len, corner, corner, Path.Direction.CW) },
+            Path.Op.UNION)
+        drawGlass(canvas, paint, RectF(padX - len, padY - len, padX + len, padY + len), corner, tint, strengthValue, false, cross)
+        val arrows = listOf(Triple(KEYCODE_DPAD_UP, 0f, -1f), Triple(KEYCODE_DPAD_DOWN, 0f, 1f),
+            Triple(KEYCODE_DPAD_LEFT, -1f, 0f), Triple(KEYCODE_DPAD_RIGHT, 1f, 0f))
+        arrows.forEach { (key, dx, dy) ->
+            val x = padX + dx * 1.35f * u * scale
+            val y = padY + dy * 1.35f * u * scale
+            drawGlow(canvas, paint, x, y, 1.1f * u * scale, activeColor, level("d$key", key in pressed) * strengthValue)
+            // Arrows are drawn as shapes so no font can turn them into emoji
+            val t = 0.26f * u * scale
+            paint.color = Color.WHITE
+            paint.alpha = alphaValue
+            canvas.drawPath(Path().apply {
+                moveTo(x + dx * t, y + dy * t)
+                lineTo(x - dx * t - dy * t, y - dy * t + dx * t)
+                lineTo(x - dx * t + dy * t, y - dy * t - dx * t)
+                close()
+            }, paint)
         }
         buttons.forEach {
-            val down = it.key in pressed
-            // Pressed buttons sink slightly
-            val box = RectF(it.box).apply { if (down) inset(width() * 0.04f, height() * 0.04f) }
-            drawGlass(canvas, paint, box, box.height() / 2, if (down) activeColor else tint, strengthValue, down)
+            val amount = level(it.id, it.key in pressed)
+            val box = RectF(it.box).apply { inset(-width() * 0.05f * amount, -height() * 0.05f * amount) }
+            drawGlow(canvas, paint, box.centerX(), box.centerY(), box.width() * 0.85f, activeColor, amount * strengthValue)
+            drawGlass(canvas, paint, box, box.height() / 2, if (amount > 0.5f) activeColor else tint, strengthValue, amount > 0.5f)
             if (labels) text(canvas, it.label, box.centerX(), box.centerY(), false)
         }
         if (editing) text(canvas, "Drag to arrange", width / 2f, u * 0.4f, false)
