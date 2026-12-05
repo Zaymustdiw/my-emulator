@@ -83,28 +83,32 @@ class GameActivity : ComponentActivity() {
         pad = GamePad(this) { action, key -> game.sendKeyEvent(action, key) }
 
         val bar = LinearLayout(this)
-        fun tool(text: String, onClick: (TextView) -> Unit) = label(text, 15f).apply {
+        // Icon buttons; the name is kept for screen readers and long press
+        fun tool(icon: Int, name: String, onClick: (TextView) -> Unit) = label("", 15f).apply {
             gravity = Gravity.CENTER
             background = pill(CARD, 14)
-            setPadding(0, dp(10), 0, dp(10))
+            foreground = getDrawable(icon)
+            foregroundGravity = Gravity.CENTER
+            contentDescription = name
+            if (Build.VERSION.SDK_INT >= 26) tooltipText = name
             setOnClickListener { onClick(this) }
-            bar.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
+            bar.addView(this, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         }
-        tool("Menu") { menu() }
-        tool("Speed 1x") { applySpeed(if (speed == 1) setting("ffSpeed").dropLast(1).toInt() else 1) }
+        tool(R.drawable.ic_menu, "Menu") { menu() }
+        tool(R.drawable.ic_speed, "Speed") { applySpeed(if (speed == 1) setting("ffSpeed").dropLast(1).toInt() else 1) }
         speedButton = bar.getChildAt(1) as TextView
 
         if (on("quick")) {
-            tool("Quick save") {
+            tool(R.drawable.ic_save, "Quick save") {
                 capture { saveState(file("quick")) }
             }
-            tool("Quick load") {
+            tool(R.drawable.ic_load, "Quick load") {
                 val q = file("quick")
                 if (q.exists()) loadState(q) else toast("No quick save yet")
             }
         }
 
-        rewindButton = tool("Rewind") { rewind(3) }.apply { visibility = if (on("rewind")) View.VISIBLE else View.GONE }
+        rewindButton = tool(R.drawable.ic_rewind, "Rewind") { rewind(3) }.apply { visibility = if (on("rewind")) View.VISIBLE else View.GONE }
 
         val editBar = LinearLayout(this).apply { visibility = View.GONE }
         fun editTool(text: String, onClick: () -> Unit) = editBar.addView(label(text, 15f).apply {
@@ -361,7 +365,9 @@ class GameActivity : ComponentActivity() {
         speed = value
         game.frameSpeed = value
         game.audioEnabled = soundOn && !(on("ffMute") && value > 1)
-        speedButton.text = "Speed ${value}x"
+        // Show the number only while the game is sped up
+        speedButton.text = if (value > 1) "${value}x" else ""
+        speedButton.foreground = if (value > 1) null else getDrawable(R.drawable.ic_speed)
     }
 
     fun toggleSound() {

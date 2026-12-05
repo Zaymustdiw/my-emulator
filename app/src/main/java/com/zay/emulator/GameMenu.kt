@@ -23,7 +23,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     init {
         visibility = View.GONE
         isClickable = true
-        setBackgroundColor(Color.argb(225, Color.red(BG), Color.green(BG), Color.blue(BG)))
+        setBackgroundColor(Color.argb(248, Color.red(BG), Color.green(BG), Color.blue(BG)))
         val panel = column().apply { setPadding(dp(20), dp(24), dp(20), dp(20)) }
         val top = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
         top.addView(heading.apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -68,7 +68,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         body.removeAllViews()
     }
 
-    private fun add(view: View, gap: Int = 8) = body.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(gap) })
+    private fun add(view: View, gap: Int = 8) = body.addView(view, LinearLayout.LayoutParams(-1, view.layoutParams?.height ?: -2).apply { bottomMargin = dp(gap) })
 
     private fun main() {
         page(activity.gameTitle, true)
@@ -79,6 +79,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
                 background = context.pill(CARD, 18)
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 layoutParams = LinearLayout.LayoutParams(-1, dp(120))
+                adjustViewBounds = false
             }, 10)
         }
         add(context.choiceRow(listOf("Quick", "Saves", "Cheats", "Memory", "Settings"), tab) { tab = it; main() }, 12)
