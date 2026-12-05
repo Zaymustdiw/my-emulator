@@ -113,9 +113,18 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             tile("Edit layout", "Move buttons") { close(); activity.editLayout() },
         ))
         heading("Speed")
-        add(context.choiceRow(listOf("1x", "2x", "3x", "4x", "6x", "8x"), "${activity.speed}x") {
-            activity.applySpeed(it.dropLast(1).toInt())
+        add(context.choiceRow(listOf("1x") + SPEEDS, speedName(activity.speed)) {
+            activity.applySpeed(speedOf(it))
         })
+        wide("Custom speed") {
+            val input = field("Times normal speed, 1 to $MAX_SPEED", "").apply { inputType = InputType.TYPE_CLASS_NUMBER }
+            AlertDialog.Builder(context).setTitle("Custom speed").setView(input)
+                .setPositiveButton("Apply") { _, _ ->
+                    input.text.toString().toIntOrNull()?.let { activity.applySpeed(it.coerceIn(1, MAX_SPEED)); main() }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
         heading("Screen filter")
         add(context.choiceRow(FILTERS, context.setting("filter")) {
             context.prefs().edit().putString("filter", it).apply()

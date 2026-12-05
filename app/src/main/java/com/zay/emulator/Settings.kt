@@ -5,6 +5,11 @@ import android.content.Context
 /** One setting. [default] applies until the user picks another choice. */
 class Opt(val key: String, val title: String, val choices: List<String>, val default: String = choices[0], val note: String = "", val slider: Boolean = false)
 
+val SPEEDS = listOf("2x", "3x", "4x", "6x", "8x", "12x", "16x", "Max")
+/** "Max" asks for far more frames than a phone can make, so it runs as fast as the phone allows. */
+const val MAX_SPEED = 64
+fun speedOf(text: String) = text.removeSuffix("x").toIntOrNull() ?: MAX_SPEED
+fun speedName(value: Int) = if (value >= MAX_SPEED) "Max" else "${value}x"
 val COMBOS = listOf("Off", "A+B", "L+A", "R+A", "L+R", "Soft reset")
 val FILTERS = listOf("Default", "Sharp", "LCD", "CRT", "Smooth upscale", "Upscale plus")
 
@@ -51,7 +56,7 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("labels", "Button labels", ON_OFF, note = "Letters on the buttons"),
     ),
     "Gameplay" to listOf(
-        Opt("ffSpeed", "Fast forward speed", listOf("2x", "3x", "4x", "6x", "8x"), note = "Speed used by the speed button"),
+        Opt("ffSpeed", "Fast forward speed", SPEEDS, note = "Speed used by the speed button"),
         Opt("rewind", "Rewind", OFF_ON, note = "Keeps recent moments in memory and adds a Rewind button"),
         Opt("rewindSeconds", "Rewind history", listOf("10s", "20s", "30s", "45s", "60s"), "20s",
             note = "Longer history uses more memory", slider = true),

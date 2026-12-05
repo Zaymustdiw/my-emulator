@@ -1,6 +1,7 @@
 package com.zay.emulator
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.view.MotionEvent
 import android.view.View
@@ -75,5 +76,16 @@ fun View.enter(order: Int = 0) {
     alpha = 0f
     translationY = context.dp(18).toFloat()
     animate().alpha(1f).translationY(0f).setStartDelay(order * 45L).setDuration(320)
-        .setInterpolator(DecelerateInterpolator()).start()
+        .setInterpolator(DecelerateInterpolator()).withLayer().start()
+}
+
+/** Asks for the screen's fastest refresh rate at its current resolution. */
+fun Activity.smoothest() {
+    @Suppress("DEPRECATION")
+    val display = windowManager.defaultDisplay
+    val now = display.mode
+    val best = display.supportedModes
+        .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+        .maxByOrNull { it.refreshRate } ?: return
+    window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
 }

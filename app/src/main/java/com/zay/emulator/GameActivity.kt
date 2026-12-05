@@ -95,7 +95,7 @@ class GameActivity : ComponentActivity() {
             bar.addView(this, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         }
         tool(R.drawable.ic_menu, "Menu") { menu() }
-        tool(R.drawable.ic_speed, "Speed") { applySpeed(if (speed == 1) setting("ffSpeed").dropLast(1).toInt() else 1) }
+        tool(R.drawable.ic_speed, "Speed") { applySpeed(if (speed == 1) speedOf(setting("ffSpeed")) else 1) }
         speedButton = bar.getChildAt(1) as TextView
 
         if (on("quick")) {
@@ -366,7 +366,7 @@ class GameActivity : ComponentActivity() {
         game.frameSpeed = value
         game.audioEnabled = soundOn && !(on("ffMute") && value > 1)
         // Show the number only while the game is sped up
-        speedButton.text = if (value > 1) "${value}x" else ""
+        speedButton.text = if (value > 1) speedName(value) else ""
         speedButton.foreground = if (value > 1) null else getDrawable(R.drawable.ic_speed)
     }
 

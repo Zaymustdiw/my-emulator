@@ -39,9 +39,35 @@ fun drawGlow(canvas: Canvas, paint: Paint, x: Float, y: Float, radius: Float, co
 
 class GlassDrawable(private val radius: Float, private val tint: Int = Color.WHITE) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val box = RectF()
+    private var shaders = listOf<Shader>()
+
+    // Shapes and gradients are built only when the size changes, not on every frame
+    override fun onBoundsChange(b: Rect) {
+        box.set(b)
+        box.inset(2f, 2f)
+        val r = minOf(radius, box.height() / 2)
+        path.reset()
+        path.addRoundRect(box, r, r, Path.Direction.CW)
+        fun a(alpha: Int, color: Int = Color.WHITE) =
+            Color.argb((alpha * 0.75f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+        shaders = listOf(
+            LinearGradient(0f, box.top, 0f, box.bottom, a(46, tint), a(20, tint), Shader.TileMode.CLAMP),
+            LinearGradient(0f, box.top, 0f, box.top + box.height() * 0.55f, a(34), a(0), Shader.TileMode.CLAMP),
+            LinearGradient(box.left, box.top, box.right, box.bottom, intArrayOf(a(120), a(28), a(70)), null,
+                Shader.TileMode.CLAMP),
+        )
+    }
+
     override fun draw(canvas: Canvas) {
-        val box = RectF(bounds).apply { inset(2f, 2f) }
-        drawGlass(canvas, paint, box, minOf(radius, box.height() / 2), tint, 0.75f, false)
+        if (shaders.isEmpty()) return
+        paint.strokeWidth = 2.5f
+        shaders.forEachIndexed { i, shader ->
+            paint.style = if (i == 2) Paint.Style.STROKE else Paint.Style.FILL
+            paint.shader = shader
+            canvas.drawPath(path, paint)
+        }
     }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(filter: ColorFilter?) {}

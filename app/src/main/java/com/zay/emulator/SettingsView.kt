@@ -61,21 +61,38 @@ class SettingsView(
 
     private fun dp(v: Int) = context.dp(v)
 
+    private var generation = 0
+
     private fun fill() {
         body.removeAllViews()
-        SECTIONS.filter { current == "All" || it.first == current }.forEach { (name, options) ->
-            body.addView(context.label(name.uppercase(), 11f, ACCENT).apply {
-                letterSpacing = 0.14f
-                setPadding(dp(6), dp(8), 0, dp(8))
-            })
-            val group = LinearLayout(context).apply { orientation = VERTICAL; background = context.pill(CARD, 20) }
-            options.forEachIndexed { i, opt ->
-                if (i > 0) group.addView(View(context).apply { setBackgroundColor(LINE) },
-                    LayoutParams(-1, 1).apply { marginStart = dp(16); marginEnd = dp(16) })
-                group.addView(row(opt))
-            }
-            body.addView(group, LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val mine = ++generation
+        val wanted = SECTIONS.filter { current == "All" || it.first == current }
+        // One section per frame keeps the screen responsive while it fills
+        fun next(index: Int) {
+            if (mine != generation) return
+            if (index < wanted.size) {
+                section(wanted[index].first, wanted[index].second)
+                body.postOnAnimation { next(index + 1) }
+            } else reset()
         }
+        next(0)
+    }
+
+    private fun section(name: String, options: List<Opt>) {
+        body.addView(context.label(name.uppercase(), 11f, ACCENT).apply {
+            letterSpacing = 0.14f
+            setPadding(dp(6), dp(8), 0, dp(8))
+        })
+        val group = LinearLayout(context).apply { orientation = VERTICAL; background = context.pill(CARD, 20) }
+        options.forEachIndexed { i, opt ->
+            if (i > 0) group.addView(View(context).apply { setBackgroundColor(LINE) },
+                LayoutParams(-1, 1).apply { marginStart = dp(16); marginEnd = dp(16) })
+            group.addView(row(opt))
+        }
+        body.addView(group, LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+    }
+
+    private fun reset() {
         body.addView(context.label("Reset all settings", 14f, MUTED).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(16), 0, dp(16))
@@ -126,6 +143,6 @@ class SettingsView(
     }
 
     companion object {
-        private var current = "All"
+        private var current = "Display"
     }
 }
