@@ -3,16 +3,21 @@ package com.zay.emulator
 import android.content.Context
 
 /** One setting. [default] applies until the user picks another choice. */
-class Opt(val key: String, val title: String, val choices: List<String>, val default: String = choices[0], val note: String = "")
+class Opt(val key: String, val title: String, val choices: List<String>, val default: String = choices[0], val note: String = "", val slider: Boolean = false)
+
+val COMBOS = listOf("Off", "A+B", "L+A", "R+A", "L+R", "Soft reset")
+val FILTERS = listOf("Default", "Sharp", "LCD", "CRT", "Smooth upscale", "Upscale plus")
 
 private val ON_OFF = listOf("On", "Off")
 private val OFF_ON = listOf("Off", "On")
 
 val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
     "Display" to listOf(
-        Opt("filter", "Screen filter", listOf("Default", "Sharp", "LCD", "CRT"), note = "How the picture is drawn"),
+        Opt("filter", "Screen filter", FILTERS, note = "How the picture is drawn"),
         Opt("orientation", "Orientation", listOf("Auto", "Portrait", "Landscape"), note = "Rotate with the phone or lock it"),
-        Opt("screenSize", "Game screen size (portrait only)", listOf("Small", "Medium", "Large"), "Medium", note = "Space given to the picture"),
+        Opt("screenScale", "Screen size (portrait)", listOf("70%", "85%", "100%", "115%", "130%", "150%"), "100%",
+            note = "Space given to the picture", slider = true),
+        Opt("fps", "Show frame rate", OFF_ON, note = "Counter in the corner while playing"),
         Opt("align", "Picture position", listOf("Center", "Top", "Bottom"), note = "Where the picture sits"),
         Opt("colors", "GBA colour correction", OFF_ON, note = "Colours closer to the original screen"),
         Opt("blend", "Frame blending", OFF_ON, note = "Reduces flicker in some games"),
@@ -34,6 +39,10 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("opacity", "Button opacity", listOf("100%", "75%", "50%", "25%"), note = "How solid the controls look"),
         Opt("padSize", "Button size", listOf("Small", "Normal", "Large"), "Normal", note = "Scale of all controls"),
         Opt("padColor", "Pressed button colour", listOf("Accent", "White", "Red", "Blue", "Green"), note = "Glow when pressed"),
+        Opt("dpadStyle", "Direction pad style", listOf("Cross", "Disk"), note = "Classic cross or round thumb disk"),
+        Opt("finish", "Button finish", listOf("Glass", "Matte", "Outline"), note = "Material of the controls"),
+        Opt("combo1", "Combo button 1", COMBOS, note = "Presses several buttons together"),
+        Opt("combo2", "Combo button 2", COMBOS, note = "A second combo button"),
         Opt("swapAB", "Swap A and B", OFF_ON, note = "Exchange their positions"),
         Opt("mirror", "Left-handed layout", OFF_ON, note = "Mirror the whole layout"),
         Opt("shoulders", "Show L and R", ON_OFF, note = "Show the shoulder buttons"),
@@ -43,6 +52,10 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
     ),
     "Gameplay" to listOf(
         Opt("ffSpeed", "Fast forward speed", listOf("2x", "3x", "4x", "6x", "8x"), note = "Speed used by the speed button"),
+        Opt("rewind", "Rewind", OFF_ON, note = "Keeps recent moments in memory and adds a Rewind button"),
+        Opt("rewindSeconds", "Rewind history", listOf("10s", "20s", "30s", "45s", "60s"), "20s",
+            note = "Longer history uses more memory", slider = true),
+        Opt("autoEvery", "Timed auto save", listOf("Off", "1 min", "3 min", "5 min"), note = "Writes to the auto save slot"),
         Opt("autoSave", "Auto save state on exit", OFF_ON, note = "Uses its own slot"),
         Opt("autoLoad", "Resume from auto save", OFF_ON, note = "Continue where you left off"),
         Opt("confirmExit", "Confirm before exit", OFF_ON, note = "Ask before leaving a game"),

@@ -2,7 +2,6 @@ package com.zay.emulator
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
-import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.text.InputType
@@ -44,6 +43,11 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     private fun dp(v: Int) = context.dp(v)
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
+    private var tab = "Quick"
+    private val scanner = RamScanner()
+    private var scanMode = "Equals"
+    private var scanValue = ""
+
     fun open() {
         visibility = View.VISIBLE
         main()
@@ -62,6 +66,72 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         heading.text = title
         back.text = if (isMain) "Resume" else "Back"
         body.removeAllViews()
+    }
+
+    private fun add(view: View, gap: Int = 8) = body.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(gap) })
+
+    private fun main() {
+        page(activity.gameTitle, true)
+        activity.frame?.let { shot ->
+            add(ImageView(context).apply {
+                setImageBitmap(shot)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                background = context.pill(CARD, 18)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                layoutParams = LinearLayout.LayoutParams(-1, dp(120))
+            }, 10)
+        }
+        add(context.choiceRow(listOf("Quick", "Saves", "Cheats", "Memory", "Settings"), tab) { tab = it; main() }, 12)
+        when (tab) {
+            "Saves" -> savesTab()
+            "Cheats" -> cheatList()
+            "Memory" -> memoryTab()
+            "Settings" -> add(SettingsView(context) { activity.settingChanged(it) })
+            else -> quickTab()
+        }
+        wide("Exit to library") {
+            if (context.on("confirmExit")) ask("Exit game?", "", "Exit") { activity.finish() } else activity.finish()
+        }
+    }
+
+    private fun heading(text: String) = add(context.label(text.uppercase(), 11f, MUTED).apply {
+        letterSpacing = 0.14f
+        setPadding(dp(4), dp(8), 0, 0)
+    })
+
+    private fun quickTab() {
+        section("Game", listOf(
+            tile("Resume", "") { close() },
+            tile("Restart", "") { ask("Restart the game?", "Unsaved progress is lost.", "Restart") { activity.restart(); close() } },
+            tile("Screenshot", "Save picture") { activity.screenshot() },
+            tile("Rewind", if (context.on("rewind")) "${activity.rewindCount}s kept" else "Turn on") {
+                if (context.on("rewind")) { activity.rewind(5); close() }
+                else { context.prefs().edit().putString("rewind", "On").apply(); activity.settingChanged("rewind"); main() }
+            },
+            tile("Sound", if (activity.soundOn) "On" else "Off") { activity.toggleSound(); main() },
+            tile("Edit layout", "Move buttons") { close(); activity.editLayout() },
+        ))
+        heading("Speed")
+        add(context.choiceRow(listOf("1x", "2x", "3x", "4x", "6x", "8x"), "${activity.speed}x") {
+            activity.applySpeed(it.dropLast(1).toInt())
+        })
+        heading("Screen filter")
+        add(context.choiceRow(FILTERS, context.setting("filter")) {
+            context.prefs().edit().putString("filter", it).apply()
+            activity.applyFilter()
+        })
+        heading("Screen size (portrait)")
+        add(context.choiceRow(listOf("70%", "85%", "100%", "115%", "130%", "150%"), context.setting("screenScale")) {
+            context.prefs().edit().putString("screenScale", it).apply()
+            activity.settingChanged("screenScale")
+        })
+    }
+
+    private fun savesTab() {
+        heading("Tap a slot to load it, or use Save to write it")
+        val entries = listOf("Quick save" to activity.file("quick"), "Auto save" to activity.file("auto")) +
+            (1..6).map { "Slot $it" to activity.slot(it) }
+        entries.forEach { (title, file) -> add(slotRow(title, file)) }
     }
 
     private fun tile(title: String, detail: String, onClick: () -> Unit) = column().apply {
@@ -121,36 +191,10 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             .show()
     }
 
-    private fun speed() {
-        page("Speed")
-        section("Game speed", listOf(1, 2, 3, 4, 6, 8).map { value ->
-            tile("${value}x", if (value == activity.speed) "Selected" else "") { activity.applySpeed(value); close() }
-        })
-    }
-
-    private fun cycleFilter() {
-        val choices = listOf("Default", "Sharp", "LCD", "CRT")
-        val next = choices[(choices.indexOf(context.setting("filter")) + 1) % choices.size]
-        context.prefs().edit().putString("filter", next).apply()
-        activity.applyFilter()
-        main()
-    }
-
-    private fun slots(saving: Boolean) {
-        page(if (saving) "Save state" else "Load state")
-        val entries = (1..6).map { "Slot $it" to activity.slot(it) }.toMutableList()
-        if (!saving) {
-            entries.add("Quick save" to activity.file("quick"))
-            entries.add("Auto save" to activity.file("auto"))
-        }
-        entries.forEach { (title, file) -> body.addView(slotRow(title, file, saving),
-            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }) }
-    }
-
-    private fun slotRow(title: String, file: File, saving: Boolean) = LinearLayout(context).apply {
+    private fun slotRow(title: String, file: File) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         background = context.pill(CARD, 18)
-        setPadding(dp(12), dp(12), dp(16), dp(12))
+        setPadding(dp(12), dp(12), dp(12), dp(12))
         val picture = File(file.path + ".png")
         addView(ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -159,17 +203,21 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         }, LinearLayout.LayoutParams(dp(84), dp(56)))
         addView(column().apply {
             addView(context.label(title, 15f, LIGHT))
-            val when_ = if (file.exists()) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+            val stamp = if (file.exists()) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                 .format(Date(file.lastModified())) else "Empty"
-            addView(context.label(when_, 12f, MUTED))
+            addView(context.label(stamp, 12f, MUTED))
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
-        tap(18) {
-            when {
-                saving && file.exists() -> ask("Overwrite $title?", "", "Overwrite") { activity.saveState(file); close() }
-                saving -> { activity.saveState(file); close() }
-                file.exists() -> { activity.loadState(file); close() }
-                else -> Toast.makeText(context, "That slot is empty", Toast.LENGTH_SHORT).show()
+        addView(context.label("Save", 13f, ACCENT).apply {
+            background = context.pill(CARD, 12)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            tap(12) {
+                if (file.exists()) ask("Overwrite $title?", "", "Overwrite") { activity.saveState(file); main() }
+                else { activity.saveState(file); main() }
             }
+        })
+        tap(18) {
+            if (file.exists()) { activity.loadState(file); close() }
+            else Toast.makeText(context, "That slot is empty", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -182,72 +230,136 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     }
 
     private fun cheatList() {
-        page("Cheats")
         val list = activity.cheats.load()
         fun store() {
             activity.cheats.save(list)
             activity.applyCheats()
         }
-        if (list.isEmpty()) body.addView(context.label("No cheats yet. Add GameShark or CodeBreaker codes below.", 14f, MUTED))
-        list.forEach { cheat ->
-            val row = LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                background = context.pill(CARD, 18)
-                setPadding(dp(16), dp(12), dp(12), dp(12))
-            }
-            row.addView(column().apply {
-                addView(context.label(cheat.title, 15f, LIGHT))
-                addView(context.label(cheat.code.replace("+", "  "), 11f, MUTED).apply { maxLines = 1 })
-                setOnClickListener { editCheat(list, cheat) }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(Switch(context).apply {
-                isChecked = cheat.enabled
-                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-                thumbTintList = ColorStateList(states, intArrayOf(ACCENT, MUTED))
-                trackTintList = ColorStateList(states, intArrayOf(ACCENT, MUTED))
-                setOnCheckedChangeListener { _, checked -> cheat.enabled = checked; store() }
-            })
-            body.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        }
         wide("Add cheat") { editCheat(list, null) }
+        if (list.isEmpty()) add(context.label("No cheats yet. CodeBreaker and GameShark codes are supported.", 13f, MUTED))
+        list.groupBy { it.folder }.forEach { (folder, cheats) ->
+            heading(folder)
+            cheats.forEach { cheat ->
+                val row = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = context.pill(CARD, 18)
+                    setPadding(dp(16), dp(12), dp(12), dp(12))
+                }
+                row.addView(column().apply {
+                    addView(context.label(cheat.title, 15f, LIGHT))
+                    addView(context.label(CheatStore.format(cheat.code) ?: "Unrecognised format", 11f, MUTED))
+                    setOnClickListener { editCheat(list, cheat) }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(themedSwitch(context, cheat.enabled) { cheat.enabled = it; store() })
+                add(row)
+            }
+        }
         if (list.isNotEmpty()) {
-            wide("Turn all off") { list.forEach { it.enabled = false }; store(); cheatList() }
-            body.addView(context.label("Tap a cheat's name to edit or delete it. Some effects stay until you restart the game.",
-                12f, MUTED).apply { setPadding(dp(4), dp(12), 0, 0) })
+            wide("Turn all off") { list.forEach { it.enabled = false }; store(); main() }
+            add(context.label("Tap a cheat's name to edit or delete it. Some effects stay until you restart.", 12f, MUTED))
         }
     }
 
+    private fun field(hintText: String, value: String) = EditText(context).apply {
+        hint = hintText
+        setText(value)
+        textSize = 15f
+    }
+
     private fun editCheat(list: MutableList<Cheat>, cheat: Cheat?) {
-        val title = EditText(context).apply { hint = "Name"; setText(cheat?.title) }
-        val code = EditText(context).apply {
-            hint = "Code, one line per row"
+        val title = field("Cheat name", cheat?.title.orEmpty())
+        val folder = field("Folder", cheat?.folder ?: "General")
+        val code = field("Code, one line per row", cheat?.code?.replace("+", "\n").orEmpty()).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             minLines = 3
-            setText(cheat?.code?.replace("+", "\n"))
         }
         val form = column().apply {
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(title)
+            addView(folder)
             addView(code)
-        }
-        fun store() {
-            activity.cheats.save(list)
-            activity.applyCheats()
-            cheatList()
+            addView(context.label("CodeBreaker: 8 digits, space, 4 digits\nGameShark: 8 digits, space, 8 digits", 12f, MUTED))
         }
         val dialog = AlertDialog.Builder(context)
             .setTitle(if (cheat == null) "Add cheat" else "Edit cheat")
-            .setView(form)
-            .setPositiveButton("Save") { _, _ ->
-                val value = CheatStore.normalise(code.text.toString())
-                if (value.isEmpty()) return@setPositiveButton
-                val named = title.text.toString().trim().ifEmpty { "Cheat ${list.size + 1}" }
-                if (cheat == null) list.add(Cheat(named, value, true)) else { cheat.title = named; cheat.code = value }
-                store()
+            .setView(ScrollView(context).apply { addView(form) })
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+        fun store() {
+            activity.cheats.save(list)
+            activity.applyCheats()
+            main()
+        }
+        if (cheat != null) dialog.setNeutralButton("Delete") { _, _ -> list.remove(cheat); store() }
+        val shown = dialog.show()
+        // Stay open when the code is not valid so nothing typed is lost
+        shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val raw = code.text.toString()
+            if (CheatStore.format(raw) == null) {
+                code.error = "Check the code format"
+                return@setOnClickListener
+            }
+            val value = CheatStore.normalise(raw)
+            val named = title.text.toString().trim().ifEmpty { "Cheat ${list.size + 1}" }
+            val group = folder.text.toString().trim().ifEmpty { "General" }
+            if (cheat == null) list.add(Cheat(named, value, true, group))
+            else { cheat.title = named; cheat.code = value; cheat.folder = group }
+            shown.dismiss()
+            store()
+        }
+    }
+
+    private fun memoryTab() {
+        add(context.label("Find a number such as money or HP, then freeze it. Scan, change it in the game, " +
+            "come back and scan again until few results remain. Make a save state first: a wrong address can crash the game.",
+            12f, MUTED))
+        heading("Value size")
+        val sizes = listOf("8-bit", "16-bit", "32-bit")
+        val widths = listOf(1, 2, 4)
+        add(context.choiceRow(sizes, sizes[widths.indexOf(scanner.width)]) {
+            scanner.width = widths[sizes.indexOf(it)]
+            scanner.reset()
+            main()
+        })
+        heading("Search for")
+        add(context.choiceRow(listOf("Equals", "Increased", "Decreased", "Changed", "Same"), scanMode) { scanMode = it })
+        val input = field("Value (for Equals)", scanValue).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        add(input)
+        val found = scanner.matches
+        wide(if (found == null) "First scan" else "Next scan (${found.size} results)") {
+            scanValue = input.text.toString()
+            val target = scanValue.toLongOrNull()
+            if (scanMode == "Equals" && target == null) input.error = "Enter a number"
+            else activity.readState { state ->
+                scanner.scan(state, scanMode, target ?: 0)
+                main()
+            }
+        }
+        if (found == null) return
+        wide("Start over") { scanner.reset(); main() }
+        if (found.size > 40) return add(context.label("Showing results once 40 or fewer remain.", 12f, MUTED))
+        found.forEach { address ->
+            add(context.label("%08X".format(address) + "    tap to freeze", 14f, LIGHT).apply {
+                background = context.pill(CARD, 14)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                tap(14) { freeze(address) }
+            })
+        }
+    }
+
+    private fun freeze(address: Int) {
+        val input = field("Value to keep", "").apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        AlertDialog.Builder(context).setTitle("Freeze %08X".format(address)).setView(input)
+            .setPositiveButton("Add cheat") { _, _ ->
+                val value = input.text.toString().toLongOrNull() ?: return@setPositiveButton
+                val list = activity.cheats.load()
+                list.add(Cheat("Freeze %08X".format(address), scanner.freezeCode(address, value), true, "Memory"))
+                activity.cheats.save(list)
+                activity.applyCheats()
+                Toast.makeText(context, "Added to Cheats", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
-        if (cheat != null) dialog.setNeutralButton("Delete") { _, _ -> list.remove(cheat); store() }
-        dialog.show()
+            .show()
     }
 }

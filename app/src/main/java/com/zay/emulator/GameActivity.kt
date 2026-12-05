@@ -23,6 +23,9 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.view.PixelCopy
 import com.swordfish.libretrodroid.LibretroDroid
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import java.io.File
 
 class GameActivity : ComponentActivity() {
@@ -33,7 +36,17 @@ class GameActivity : ComponentActivity() {
     private var cancelEditing = {}
     private lateinit var overlay: GameMenu
     private lateinit var speedButton: TextView
-    private var frame: Bitmap? = null
+    var frame: Bitmap? = null
+        private set
+    private val history = ArrayDeque<ByteArray>()
+    private val timer = Handler(Looper.getMainLooper())
+    private var seconds = 0
+    private var frames = 0
+    private lateinit var fpsLabel: TextView
+    private lateinit var root: FrameLayout
+    private lateinit var bars: FrameLayout
+    private var rewindButton: TextView? = null
+    val rewindCount get() = history.size
     val cheats by lazy { CheatStore(this, name) }
     val gameTitle: String by lazy {
         getSharedPreferences("library", MODE_PRIVATE).getString("title.$name", null) ?: name.substringBeforeLast('.')
@@ -47,11 +60,7 @@ class GameActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         name = intent.getStringExtra("rom") ?: return finish()
         loadTheme()
-        requestedOrientation = when (setting("orientation")) {
-            "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            "Portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-        }
+        applyOrientation()
 
         val data = GLRetroViewData(this).apply {
             coreFilePath = "${applicationInfo.nativeLibraryDir}/libmgba.so"
@@ -64,14 +73,7 @@ class GameActivity : ComponentActivity() {
             }
             preferLowLatencyAudio = on("lowLatency")
             skipDuplicateFrames = on("duplicates")
-            variables = arrayOf(
-                Variable("mgba_skip_bios", if (on("skipBios")) "ON" else "OFF"),
-                Variable("mgba_frameskip", setting("frameskip")),
-                Variable("mgba_color_correction", if (on("colors")) "GBA" else "OFF"),
-                Variable("mgba_interframe_blending", if (on("blend")) "mix" else "OFF"),
-                Variable("mgba_audio_low_pass_filter", if (on("lowPass")) "enabled" else "disabled"),
-                Variable("mgba_idle_optimization", setting("idle")),
-            )
+            variables = coreVariables()
         }
         game = GLRetroView(this, data)
         lifecycle.addObserver(game)
@@ -102,6 +104,8 @@ class GameActivity : ComponentActivity() {
             }
         }
 
+        rewindButton = tool("Rewind") { rewind(3) }.apply { visibility = if (on("rewind")) View.VISIBLE else View.GONE }
+
         val editBar = LinearLayout(this).apply { visibility = View.GONE }
         fun editTool(text: String, onClick: () -> Unit) = editBar.addView(label(text, 15f).apply {
             gravity = Gravity.CENTER
@@ -125,14 +129,19 @@ class GameActivity : ComponentActivity() {
             pad.editing = true
         }
         cancelEditing = { pad.cancelEdit(); finishEditing("Changes discarded") }
-        val bars = FrameLayout(this).apply { addView(bar); addView(editBar) }
+        bars = FrameLayout(this).apply { addView(bar); addView(editBar) }
 
         // The game view is only resized on rotation, never moved, so the running game is not interrupted
-        val root = FrameLayout(this).apply {
+        root = FrameLayout(this).apply {
             background = AuroraDrawable(BG, ACCENT)
             addView(game, FrameLayout.LayoutParams(-1, -1))
             addView(pad, FrameLayout.LayoutParams(-1, -1))
             addView(bars, FrameLayout.LayoutParams(-1, -2))
+        }
+        fpsLabel = label("", 12f, ACCENT).apply { setPadding(dp(10), dp(6), dp(10), dp(6)) }
+        root.addView(fpsLabel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+        lifecycleScope.launch {
+            game.getGLRetroEvents().collect { if (it is GLRetroView.GLRetroEvents.FrameRendered) frames++ }
         }
         overlay = GameMenu(this)
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
@@ -161,6 +170,79 @@ class GameActivity : ComponentActivity() {
         })
     }
 
+    private val running get() = ::overlay.isInitialized && overlay.visibility != View.VISIBLE && !pad.editing
+
+    /** Runs once a second: frame counter, rewind history and timed auto save. */
+    private val tick = object : Runnable {
+        override fun run() {
+            fpsLabel.text = if (on("fps")) "$frames FPS" else ""
+            frames = 0
+            if (running) {
+                seconds++
+                val every = setting("autoEvery").substringBefore(' ').toIntOrNull()
+                if (on("rewind")) readState { state ->
+                    history.addLast(state)
+                    while (history.size > setting("rewindSeconds").dropLast(1).toInt()) history.removeFirst()
+                }
+                if (every != null && seconds % (every * 60) == 0) readState { runCatching { file("auto").writeBytes(it) } }
+            }
+            timer.postDelayed(this, 1000)
+        }
+    }
+
+    /** Reads the state on the emulation thread and hands it back on the UI thread. */
+    fun readState(use: (ByteArray) -> Unit) {
+        game.queueEvent {
+            val state = runCatching { LibretroDroid.serializeState() }.getOrNull() ?: return@queueEvent
+            runOnUiThread { if (!isDestroyed) use(state) }
+        }
+    }
+
+    fun rewind(steps: Int) {
+        if (history.isEmpty()) return toast("Nothing to rewind yet")
+        var state = history.removeLast()
+        repeat(steps - 1) { if (history.isNotEmpty()) state = history.removeLast() }
+        game.unserializeState(state)
+    }
+
+    /** Applies a setting changed from the in-game menu. */
+    fun settingChanged(key: String) {
+        game.keepScreenOn = on("awake")
+        soundOn = on("sound")
+        game.audioEnabled = soundOn && !(on("ffMute") && speed > 1)
+        applyFilter()
+        game.updateVariables(*coreVariables())
+        if (!on("rewind")) history.clear()
+        rewindButton?.visibility = if (on("rewind")) View.VISIBLE else View.GONE
+        loadTheme()
+        // The pad reads its options when created, so swap in a fresh one
+        val index = root.indexOfChild(pad)
+        val params = pad.layoutParams
+        root.removeView(pad)
+        pad = GamePad(this) { action, code -> game.sendKeyEvent(action, code) }
+        root.addView(pad, index, params)
+        if (key == "orientation") applyOrientation()
+        arrange(root.width, root.height, bars)
+        root.requestLayout()
+    }
+
+    private fun applyOrientation() {
+        requestedOrientation = when (setting("orientation")) {
+            "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "Portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
+    }
+
+    private fun coreVariables() = arrayOf(
+        Variable("mgba_skip_bios", if (on("skipBios")) "ON" else "OFF"),
+        Variable("mgba_frameskip", setting("frameskip")),
+        Variable("mgba_color_correction", if (on("colors")) "GBA" else "OFF"),
+        Variable("mgba_interframe_blending", if (on("blend")) "mix" else "OFF"),
+        Variable("mgba_audio_low_pass_filter", if (on("lowPass")) "enabled" else "disabled"),
+        Variable("mgba_idle_optimization", setting("idle")),
+    )
+
     private fun arrange(w: Int, h: Int, bars: View) {
         if (w == 0 || h == 0) return
         val wide = w > h
@@ -179,7 +261,7 @@ class GameActivity : ComponentActivity() {
             place(pad, w, h, 0, top)
             place(bars, minOf(dp(380), w), -2, 0, top)
         } else {
-            val share = when (setting("screenSize")) { "Small" -> 0.75f; "Large" -> 1.4f; else -> 1f }
+            val share = setting("screenScale").dropLast(1).toInt() / 100f
             val barHeight = dp(56)
             val gameHeight = ((h - barHeight) * share / (share + 1.1f)).toInt()
             place(game, w, gameHeight, 0, top)
@@ -289,6 +371,7 @@ class GameActivity : ComponentActivity() {
 
     private fun filter() = when (setting("filter")) {
         "Sharp" -> ShaderConfig.Sharp; "LCD" -> ShaderConfig.LCD; "CRT" -> ShaderConfig.CRT
+        "Smooth upscale" -> ShaderConfig.CUT(); "Upscale plus" -> ShaderConfig.CUT2()
         else -> ShaderConfig.Default
     }
 
@@ -321,9 +404,14 @@ class GameActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         startedAt = SystemClock.elapsedRealtime()
+        timer.removeCallbacks(tick)
+        timer.postDelayed(tick, 2000)
     }
 
     override fun onPause() {
+        timer.removeCallbacks(tick)
+        // The latest picture becomes the game's card art in the library
+        frame?.let { shot -> runCatching { file("cover.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
         if (::game.isInitialized && startedAt > 0) {
             val times = getSharedPreferences("library", MODE_PRIVATE)
             val total = times.getLong("time.$name", 0) + (SystemClock.elapsedRealtime() - startedAt) / 1000

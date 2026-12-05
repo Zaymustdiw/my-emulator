@@ -32,6 +32,32 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
     }
     private val saved = context.getSharedPreferences("layout", Context.MODE_PRIVATE)
     private var turboDown = false
+    private val disk = context.setting("dpadStyle") == "Disk"
+    private val finish = context.setting("finish")
+    private val combos = listOf(context.setting("combo1"), context.setting("combo2"))
+    private var sent = setOf<Int>()
+    private var stickX = 0f
+    private var stickY = 0f
+
+    private fun expand(key: Int): List<Int> = if (key < COMBO) listOf(key) else when (combos[key - COMBO]) {
+        "A+B" -> listOf(KEYCODE_BUTTON_A, KEYCODE_BUTTON_B)
+        "L+A" -> listOf(KEYCODE_BUTTON_L1, KEYCODE_BUTTON_A)
+        "R+A" -> listOf(KEYCODE_BUTTON_R1, KEYCODE_BUTTON_A)
+        "L+R" -> listOf(KEYCODE_BUTTON_L1, KEYCODE_BUTTON_R1)
+        else -> listOf(KEYCODE_BUTTON_A, KEYCODE_BUTTON_B, KEYCODE_BUTTON_SELECT, KEYCODE_BUTTON_START)
+    }
+
+    private fun surface(canvas: Canvas, box: RectF, radius: Float, color: Int, strength: Float, lit: Boolean, shape: Path? = null) {
+        val path = shape ?: Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) }
+        if (finish == "Glass") return drawGlass(canvas, paint, box, radius, color, strength, lit, path)
+        paint.shader = null
+        paint.style = if (finish == "Outline" && !lit) Paint.Style.STROKE else Paint.Style.FILL
+        paint.strokeWidth = 4f
+        paint.color = if (lit) color else if (finish == "Matte") Color.parseColor("#3A4750") else Color.WHITE
+        paint.alpha = ((if (finish == "Matte") 230 else 190) * strength).toInt()
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
+    }
     private var dragId: String? = null
     private var lastX = 0f
     private var lastY = 0f
@@ -123,6 +149,8 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
             at(if (swap) "B" else "A", if (swap) KEYCODE_BUTTON_B else KEYCODE_BUTTON_A, 8.7f, 3.7f, 1.8f, 1.8f),
             at("TA", -KEYCODE_BUTTON_A, 8.8f, 5.9f, 1.2f, 1.2f).takeIf { turbo },
             at("TB", -KEYCODE_BUTTON_B, 6.4f, 3.0f, 1.2f, 1.2f).takeIf { turbo },
+            at("C1", COMBO, 5.0f, 1.0f, 1.5f, 1.0f).takeIf { combos[0] != "Off" },
+            at("C2", COMBO + 1, 5.0f, 2.3f, 1.5f, 1.0f).takeIf { combos[1] != "Off" },
             at("SELECT", KEYCODE_BUTTON_SELECT, 3.7f, 7.7f, 2.1f, 0.9f),
             at("START", KEYCODE_BUTTON_START, 6.3f, 7.7f, 2.1f, 0.9f),
         )
@@ -137,7 +165,14 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
         val cross = Path().apply { addRoundRect(padX - len, padY - arm, padX + len, padY + arm, corner, corner, Path.Direction.CW) }
         cross.op(Path().apply { addRoundRect(padX - arm, padY - len, padX + arm, padY + len, corner, corner, Path.Direction.CW) },
             Path.Op.UNION)
-        drawGlass(canvas, paint, RectF(padX - len, padY - len, padX + len, padY + len), corner, tint, strengthValue, false, cross)
+        if (disk) {
+            val r = len
+            surface(canvas, RectF(padX - r, padY - r, padX + r, padY + r), r, tint, strengthValue, false)
+            val k = r * 0.45f
+            val x = padX + stickX
+            val y = padY + stickY
+            surface(canvas, RectF(x - k, y - k, x + k, y + k), k, tint, strengthValue, false)
+        } else surface(canvas, RectF(padX - len, padY - len, padX + len, padY + len), corner, tint, strengthValue, false, cross)
         val arrows = listOf(Triple(KEYCODE_DPAD_UP, 0f, -1f), Triple(KEYCODE_DPAD_DOWN, 0f, 1f),
             Triple(KEYCODE_DPAD_LEFT, -1f, 0f), Triple(KEYCODE_DPAD_RIGHT, 1f, 0f))
         arrows.forEach { (key, dx, dy) ->
@@ -159,7 +194,7 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
             val amount = level(it.id, it.key in pressed)
             val box = RectF(it.box).apply { inset(-width() * 0.05f * amount, -height() * 0.05f * amount) }
             drawGlow(canvas, paint, box.centerX(), box.centerY(), box.width() * 0.85f, activeColor, amount * strengthValue)
-            drawGlass(canvas, paint, box, box.height() / 2, if (amount > 0.5f) activeColor else tint, strengthValue, amount > 0.5f)
+            surface(canvas, box, box.height() / 2, if (amount > 0.5f) activeColor else tint, strengthValue, amount > 0.5f)
             if (labels) text(canvas, it.label, box.centerX(), box.centerY(), false)
         }
         if (editing) text(canvas, "Drag to arrange", width / 2f, u * 0.4f, false)
@@ -197,6 +232,20 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
         if (editing) return drag(event)
         val action = event.actionMasked
         val now = mutableSetOf<Int>()
+        stickX = 0f
+        stickY = 0f
+        if (disk && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) {
+            for (i in 0 until event.pointerCount) {
+                val dx = event.getX(i) - padX
+                val dy = event.getY(i) - padY
+                val distance = hypot(dx, dy)
+                if (distance < 2.5f * u * scale && !(action == MotionEvent.ACTION_POINTER_UP && i == event.actionIndex)) {
+                    val limit = min(1f, 1.1f * u * scale / maxOf(distance, 1f))
+                    stickX = dx * limit
+                    stickY = dy * limit
+                }
+            }
+        }
         if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) {
             for (i in 0 until event.pointerCount) {
                 if (action == MotionEvent.ACTION_POINTER_UP && i == event.actionIndex) continue
@@ -236,9 +285,13 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
     fun release() = update(emptySet())
 
     private fun update(now: Set<Int>) {
-        (pressed - now).forEach { send(ACTION_UP, abs(it)) }
+        // Compare real keys so a combo and a single button can be held together
+        val real = now.filter { it > 0 }.flatMap { expand(it) }.toSet()
+        (sent - real).forEach { send(ACTION_UP, it) }
+        (real - sent).forEach { send(ACTION_DOWN, it) }
+        sent = real
+        (pressed - now).filter { it < 0 }.forEach { send(ACTION_UP, -it) }
         val added = now - pressed
-        added.forEach { if (it > 0) send(ACTION_DOWN, it) }
         if (added.isNotEmpty() && haptics) performHapticFeedback(strength)
         pressed = now
         if (added.any { it < 0 }) {
@@ -247,5 +300,9 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
             post(repeat)
         }
         invalidate()
+    }
+
+    private companion object {
+        const val COMBO = 1000
     }
 }
