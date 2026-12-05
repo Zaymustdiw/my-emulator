@@ -11,7 +11,13 @@ jobs:
         with: { gradle-version: '8.10.2' }
       # Reuse one signing key so new builds install over old ones and keep saves
       - uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: debug-keystore-v1 }
+        with: { path: ~/signing, key: signing-key-v2 }
+      - name: Create signing key if none is cached
+        run: |
+          mkdir -p ~/signing
+          [ -f ~/signing/debug.keystore ] || keytool -genkeypair -keystore ~/signing/debug.keystore \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
       - name: Download mGBA core
         run: |
           for abi in arm64-v8a armeabi-v7a; do
@@ -19,6 +25,12 @@ jobs:
             curl -fsSL -o core.zip https://buildbot.libretro.com/nightly/android/latest/$abi/mgba_libretro_android.so.zip
             unzip -p core.zip > app/src/main/jniLibs/$abi/libmgba.so
           done
-      - run: gradle assembleDebug --no-daemon
+      # Retry because the package servers sometimes answer 429
+      - run: |
+          for i in 1 2 3; do
+            gradle assembleDebug --no-daemon && exit 0
+            sleep 60
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with: { name: my-emulator-apk, path: app/build/outputs/apk/debug/app-debug.apk }

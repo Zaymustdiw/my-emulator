@@ -10,6 +10,10 @@ android {
         versionName '0.2'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
+    signingConfigs {
+        def key = new File(System.getProperty('user.home'), 'signing/debug.keystore')
+        if (key.exists()) debug { storeFile key }
+    }
     // The core is loaded by file path, so it must be extracted on install
     packaging { jniLibs { useLegacyPackaging true } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
