@@ -31,3 +31,14 @@ class GameInfoTest {
         assertEquals(mapOf("2026-01-10" to 600L, "2026-01-09" to 300L), PlayLog.split(end, 900))
     }
 }
+
+class GamesTest {
+    @Test
+    fun recognisesGameFiles() {
+        assertEquals(true, Games.isGame("Pokemon Black 2.NDS"))
+        assertEquals(true, Games.isDs("a.nds"))
+        assertEquals(false, Games.isDs("a.gba"))
+        assertEquals(false, Games.isGame("notes.txt"))
+        assertEquals("GBA", Games.system("a.gba"))
+    }
+}

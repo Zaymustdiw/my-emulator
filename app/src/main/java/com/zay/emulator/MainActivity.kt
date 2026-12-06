@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
         setPadding(dp(18), dp(16), dp(18), dp(16))
         addView(label("Games folder", 16f, LIGHT))
         addView(label(if (chosen) "New games in your folder are added each time you open the app. Your files stay where they are; the app keeps its own copy."
-            else "Choose the folder that holds your .gba or .zip games and they are added automatically.", 12f, MUTED))
+            else "Choose the folder that holds your .gba, .nds or .zip games and they are added automatically.", 12f, MUTED))
         fun action(text: String, run: () -> Unit) = label(text, 13f, ACCENT).apply {
             background = pill(CARD)
             setPadding(dp(14), dp(9), dp(14), dp(9))
@@ -492,7 +492,7 @@ class MainActivity : ComponentActivity() {
                 addView(thumbnail(rom, false), LinearLayout.LayoutParams(dp(64), dp(52)))
                 addView(column().apply {
                     addView(label(title(rom), 16f, LIGHT))
-                    if (on("details")) addView(label((if (favourite(rom)) "Favourite  |  " else "") + "GBA  |  %.1f MB  |  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
+                    if (on("details")) addView(label((if (favourite(rom)) "Favourite  |  " else "") + "${Games.system(rom.name)}  |  %.1f MB  |  %s".format(rom.length() / 1048576f, played(rom)), 12f, MUTED))
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
                 addView(label("Play", 13f, ACCENT))
                 tap(20) { play(rom) }
@@ -620,7 +620,7 @@ class MainActivity : ComponentActivity() {
         setPadding(dp(24), dp(36), dp(24), dp(36))
         addView(ImageView(context).apply { setImageResource(R.drawable.logo) }, LinearLayout.LayoutParams(dp(80), dp(80)))
         addView(label("No games yet", 20f, LIGHT).apply { setPadding(0, dp(20), 0, dp(8)) })
-        addView(label("Import a .gba or .zip file to start playing.", 14f, MUTED).apply { gravity = Gravity.CENTER })
+        addView(label("Import a .gba, .nds or .zip file to start playing.", 14f, MUTED).apply { gravity = Gravity.CENTER })
         addView(label("+  Import game", 15f, BG).apply {
             background = rounded(LIGHT)
             setPadding(dp(24), dp(14), dp(24), dp(14))
@@ -671,7 +671,7 @@ class MainActivity : ComponentActivity() {
         if (AutoBackup.folder(this) != null) card("Turn automatic backup off", "Existing backup files are kept.")
             .tap { AutoBackup.setFolder(this, null); show(tab) }
         card("Lumière", "Version $version")
-        card("Emulation", "mGBA core, via LibretroDroid (GPL-3.0)")
+        card("Emulation", "mGBA for Game Boy Advance, melonDS and DeSmuME for Nintendo DS, via LibretroDroid (GPL)")
     }
 
     private fun played(rom: File): String {
@@ -857,18 +857,18 @@ class MainActivity : ComponentActivity() {
         } ?: "game.gba"
         runCatching {
             contentResolver.openInputStream(uri)!!.use { input ->
-                if (name.endsWith(".gba", true)) {
+                if (Games.isGame(name)) {
                     File(roms, File(name).name).outputStream().use { input.copyTo(it) }
                 } else {
                     require(name.endsWith(".zip", true))
                     val zip = ZipInputStream(input)
                     var entry = zip.nextEntry
-                    while (entry != null && !entry.name.endsWith(".gba", true)) entry = zip.nextEntry
+                    while (entry != null && !Games.isGame(entry.name)) entry = zip.nextEntry
                     // File(..).name drops any folder path stored inside the zip
                     File(roms, File(entry!!.name).name).outputStream().use { zip.copyTo(it) }
                 }
             }
-        }.onFailure { Toast.makeText(this, "Pick a .gba file or a .zip containing one", Toast.LENGTH_LONG).show() }
+        }.onFailure { Toast.makeText(this, "Pick a .gba or .nds file, or a .zip containing one", Toast.LENGTH_LONG).show() }
         refresh()
         fetchMissing()
     }

@@ -72,6 +72,12 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("duplicates", "Skip duplicate frames", OFF_ON, note = "Save power on still scenes"),
         Opt("idle", "Idle loop optimisation", listOf("Remove Known", "Detect and Remove", "Don't Remove"), note = "Reduce wasted processor work"),
     ),
+    "DS" to listOf(
+        Opt("dsCore", "DS core", listOf("melonDS", "DeSmuME"), note = "DeSmuME is lighter on slow phones"),
+        Opt("dsLandscape", "Landscape screens", listOf("Side by side", "Stacked"), note = "How the two screens sit when the phone is turned"),
+        Opt("dsThreaded", "Threaded rendering", ON_OFF, note = "melonDS only. Faster on multi-core phones"),
+        Opt("dsJit", "Fast CPU mode", ON_OFF, note = "melonDS only. Turn off if a game crashes"),
+    ),
     "Appearance" to listOf(
         Opt("theme", "App theme", THEMES.keys.toList(), note = "Background, cards and colours"),
         Opt("accent", "Accent colour", listOf("Theme") + ACCENTS.keys, note = "Theme keeps the matching colour"),

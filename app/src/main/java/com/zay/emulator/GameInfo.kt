@@ -45,7 +45,7 @@ class Info(val name: String, val developer: String, val genre: String, val year:
 /** Looks up covers and details online. Only a game's name is sent, and the ROM never leaves the device. */
 object GameInfo {
     private const val DATA = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat"
-    private const val SYSTEM = "Nintendo%20-%20Game%20Boy%20Advance"
+    private fun system(rom: String) = if (Games.isDs(rom)) "Nintendo - Nintendo DS" else "Nintendo - Game Boy Advance"
 
     private fun prefs(context: Context) = context.getSharedPreferences("meta", Context.MODE_PRIVATE)
 
@@ -75,11 +75,12 @@ object GameInfo {
     }
 
     /** Database files are kept for a month. */
-    private fun table(context: Context, folder: String, field: String): Map<String, String> {
-        val file = File(context.cacheDir, "$folder.dat")
+    private fun table(context: Context, rom: String, folder: String, field: String): Map<String, String> {
+        val system = system(rom)
+        val file = File(context.cacheDir, "$folder-${system.substringAfterLast(' ')}.dat")
         if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 30L * 86_400_000) {
             val part = File(context.cacheDir, "$folder.part")
-            part.writeBytes(download("$DATA/$folder/$SYSTEM.dat"))
+            part.writeBytes(download("$DATA/$folder/${encode(system)}.dat"))
             part.renameTo(file)
         }
         return file.useLines { Dat.read(it, field) }
@@ -116,7 +117,7 @@ object GameInfo {
      */
     @Synchronized
     fun fetch(context: Context, rom: File, title: String, search: String? = null): Boolean {
-        val names = table(context, "no-intro", "name")
+        val names = table(context, rom.name, "no-intro", "name")
         var crc = if (search == null) checksum(rom).takeIf { it in names } else null
         if (crc == null) {
             val wanted = listOfNotNull(search, if (search == null) title else null).map { Dat.plain(it) }
@@ -128,13 +129,13 @@ object GameInfo {
             return false
         }
         val name = names.getValue(crc)
-        fun detail(folder: String) = runCatching { table(context, folder, folder)[crc] }.getOrNull().orEmpty()
+        fun detail(folder: String) = runCatching { table(context, rom.name, folder, folder)[crc] }.getOrNull().orEmpty()
         val short = name.substringBefore(" (").replace(" - ", " ").removeSuffix(" Version")
         val info = JSONObject().put("name", name).put("developer", detail("developer")).put("genre", detail("genre"))
             .put("year", detail("releaseyear")).put("about", describe(short))
         val file = encode(name.replace(Regex("[&*/:`<>?\\\\|\"]"), "_")) + ".png"
-        runCatching { download("https://thumbnails.libretro.com/$SYSTEM/Named_Boxarts/$file") }
-            .recoverCatching { download("https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master/Named_Boxarts/$file") }
+        runCatching { download("https://thumbnails.libretro.com/${encode(system(rom.name))}/Named_Boxarts/$file") }
+            .recoverCatching { download("https://raw.githubusercontent.com/libretro-thumbnails/${system(rom.name).replace(" ", "_")}/master/Named_Boxarts/$file") }
             .onSuccess { box(context, rom.name).writeBytes(it) }
         prefs(context).edit().putString(rom.name, info.toString()).apply()
         return true

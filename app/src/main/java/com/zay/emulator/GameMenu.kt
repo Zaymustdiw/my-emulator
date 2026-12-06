@@ -160,7 +160,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     private fun tabs() = LinearLayout(context).apply {
         val icons = listOf("Quick" to R.drawable.ic_quick, "Saves" to R.drawable.ic_save, "Cheats" to R.drawable.ic_cheats,
             "Memory" to R.drawable.ic_memory, "Settings" to R.drawable.ic_settings)
-        icons.forEach { (title, icon) ->
+        icons.filter { !(activity.ds && it.first == "Memory") }.forEach { (title, icon) ->
             val selected = title == tab
             addView(View(context).apply {
                 background = if (selected) context.rounded(ACCENT) else context.pill(CARD, 16)

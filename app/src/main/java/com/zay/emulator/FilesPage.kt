@@ -232,7 +232,7 @@ class FilesPage(private val activity: ComponentActivity) {
         setOnLongClickListener { toggle(); true }
     }
 
-    private fun isGame(file: File) = file.extension.equals("gba", true)
+    private fun isGame(file: File) = Games.isGame(file.name)
 
     private fun options(file: File) {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
@@ -270,7 +270,7 @@ class FilesPage(private val activity: ComponentActivity) {
         if (games.isEmpty()) return toast("Add the base game to your library first")
         AlertDialog.Builder(activity).setTitle("Choose the base game")
             .setItems(games.map { it.name }.toTypedArray()) { _, i ->
-                val out = free(File(roms, "${patchFile.nameWithoutExtension}.gba"))
+                val out = free(File(roms, "${patchFile.nameWithoutExtension}.${games[i].extension}"))
                 work("Created ${out.name}. The original game is unchanged") {
                     out.writeBytes(Patcher.apply(games[i].readBytes(), patchFile.readBytes()))
                 }
@@ -300,7 +300,7 @@ class FilesPage(private val activity: ComponentActivity) {
         val target = File(file.parentFile, name)
         if (target.exists()) return@ask toast("That name is already used")
         val game = file.parentFile?.name == "roms" && isGame(file)
-        if (game && !name.endsWith(".gba", true)) return@ask toast("Keep the .gba ending")
+        if (game && !name.endsWith("." + file.extension, true)) return@ask toast("Keep the .${file.extension} ending")
         val old = file.name
         if (!file.renameTo(target)) return@ask toast("Rename failed")
         if (game) {

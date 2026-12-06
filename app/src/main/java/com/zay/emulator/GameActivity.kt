@@ -51,6 +51,31 @@ class GameActivity : ComponentActivity() {
     private var rewindButton: TextView? = null
     val rewindCount get() = history.size
     val cheats by lazy { CheatStore(this, name) }
+    val ds by lazy { Games.isDs(name) }
+    private var lastWide: Boolean? = null
+    private var touching = false
+
+    /** The DS core is picked by the setting, falling back to whichever one is installed. */
+    private fun corePath(): String? {
+        val dir = applicationInfo.nativeLibraryDir
+        if (!ds) return "$dir/libmgba.so"
+        val order = if (setting("dsCore") == "DeSmuME") listOf("libdesmume.so", "libmelonds.so") else listOf("libmelonds.so", "libdesmume.so")
+        return order.map { "$dir/$it" }.firstOrNull { File(it).exists() }
+    }
+    private val desmume get() = corePath()?.endsWith("libdesmume.so") == true
+
+    private fun newPad() = GamePad(this, ds) { action, key -> game.sendKeyEvent(action, key) }.also {
+        if (ds) it.touchThrough = ::screenTouch
+    }
+
+    /** Moves a touch from the controls layer onto the game picture, where the DS bottom screen is. */
+    private fun screenTouch(e: MotionEvent) {
+        e.offsetLocation((pad.left - game.left).toFloat(), (pad.top - game.top).toFloat())
+        val inside = e.x >= 0 && e.y >= 0 && e.x <= game.width && e.y <= game.height
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) touching = inside
+        if (touching) game.onTouchEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_UP) touching = false
+    }
     val gameTitle: String by lazy {
         getSharedPreferences("library", MODE_PRIVATE).getString("title.$name", null) ?: name.substringBeforeLast('.')
     }
@@ -70,8 +95,14 @@ class GameActivity : ComponentActivity() {
         loadTheme()
         applyOrientation()
 
+        val core = corePath()
+        if (core == null) {
+            Toast.makeText(this, "This build has no DS core", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         val data = GLRetroViewData(this).apply {
-            coreFilePath = "${applicationInfo.nativeLibraryDir}/libmgba.so"
+            coreFilePath = core
             gameFilePath = File(filesDir, "roms/$name").absolutePath
             saveRAMState = file("srm").takeIf { it.exists() }?.readBytes()
             shader = filter()
@@ -88,7 +119,7 @@ class GameActivity : ComponentActivity() {
         game.keepScreenOn = on("awake")
         soundOn = on("sound")
         game.audioEnabled = soundOn
-        pad = GamePad(this) { action, key -> game.sendKeyEvent(action, key) }
+        pad = newPad()
 
         val bar = LinearLayout(this)
         // Icon buttons; the name is kept for screen readers and long press
@@ -205,7 +236,9 @@ class GameActivity : ComponentActivity() {
                 val every = setting("autoEvery").substringBefore(' ').toIntOrNull()
                 if (on("rewind")) readState { state ->
                     history.addLast(state)
-                    while (history.size > setting("rewindSeconds").dropLast(1).toInt()) history.removeFirst()
+                    // A DS state is large, so only a few are kept
+                    val keep = setting("rewindSeconds").dropLast(1).toInt().let { if (ds) minOf(it, 5) else it }
+                    while (history.size > keep) history.removeFirst()
                 }
                 if (every != null && seconds % (every * 60) == 0) readState { runCatching { file("auto").writeBytes(it) } }
             }
@@ -244,7 +277,7 @@ class GameActivity : ComponentActivity() {
         val index = root.indexOfChild(pad)
         val params = pad.layoutParams
         root.removeView(pad)
-        pad = GamePad(this) { action, code -> game.sendKeyEvent(action, code) }
+        pad = newPad()
         root.addView(pad, index, params)
         if (key == "orientation") applyOrientation()
         arrange(root.width, root.height, bars)
@@ -259,7 +292,25 @@ class GameActivity : ComponentActivity() {
         }
     }
 
-    private fun coreVariables() = arrayOf(
+    private fun coreVariables(wide: Boolean = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE): Array<Variable> {
+        if (ds) {
+            val side = wide && setting("dsLandscape") == "Side by side"
+            return if (desmume) arrayOf(
+                Variable("desmume_screens_layout", if (side) "left/right" else "top/bottom"),
+                Variable("desmume_pointer_type", "touch"),
+                Variable("desmume_frameskip", setting("frameskip")),
+            ) else arrayOf(
+                Variable("melonds_screen_layout", if (side) "Left/Right" else "Top/Bottom"),
+                Variable("melonds_touch_mode", "Touch"),
+                Variable("melonds_boot_directly", "enabled"),
+                Variable("melonds_threaded_renderer", if (on("dsThreaded")) "enabled" else "disabled"),
+                Variable("melonds_jit_enable", if (on("dsJit")) "enabled" else "disabled"),
+            )
+        }
+        return gbaVariables()
+    }
+
+    private fun gbaVariables() = arrayOf(
         Variable("mgba_skip_bios", if (on("skipBios")) "ON" else "OFF"),
         Variable("mgba_frameskip", setting("frameskip")),
         Variable("mgba_color_correction", if (on("colors")) "GBA" else "OFF"),
@@ -281,7 +332,18 @@ class GameActivity : ComponentActivity() {
             view.layoutParams = p
         }
         val top = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        if (wide) {
+        // The core lays its two screens out again when the phone is turned
+        if (ds && lastWide != null && lastWide != wide) game.updateVariables(*coreVariables(wide))
+        lastWide = wide
+        if (!wide && ds) {
+            val barHeight = dp(56)
+            val share = setting("screenScale").dropLast(1).toInt() / 100f
+            // Two screens stacked are 256 x 384, so the picture is tall
+            val gameHeight = minOf((w * 1.5f).toInt(), ((h - barHeight) * 0.62f * share.coerceIn(0.7f, 1.15f)).toInt())
+            place(game, w, gameHeight, 0, top)
+            place(bars, w, barHeight, gameHeight, top)
+            place(pad, w, h - gameHeight - barHeight, gameHeight + barHeight, top)
+        } else if (wide) {
             place(game, w, h, 0, top)
             place(pad, w, h, 0, top)
             place(bars, minOf(dp(380), w), -2, 0, top)

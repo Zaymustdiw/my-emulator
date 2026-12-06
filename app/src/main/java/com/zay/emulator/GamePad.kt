@@ -17,7 +17,10 @@ import kotlin.math.min
 
 /** Draws the virtual controller and handles multi-touch, sliding and diagonals. */
 @SuppressLint("ViewConstructor")
-class GamePad(context: Context, private val send: (action: Int, key: Int) -> Unit) : View(context) {
+class GamePad(context: Context, private val ds: Boolean = false, private val send: (action: Int, key: Int) -> Unit) : View(context) {
+    /** Touches that land on no control are passed on, so the DS touch screen works under the controls. */
+    var touchThrough: ((MotionEvent) -> Unit)? = null
+    private var screenId = -1
     private class Btn(val label: String, val key: Int, val box: RectF, val id: String)
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -145,10 +148,13 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
         buttons = listOfNotNull(
             at("L", KEYCODE_BUTTON_L1, 1.6f, 0.9f, 2.6f, 1.1f).takeIf { shoulders },
             at("R", KEYCODE_BUTTON_R1, 8.4f, 0.9f, 2.6f, 1.1f).takeIf { shoulders },
-            at(if (swap) "A" else "B", if (swap) KEYCODE_BUTTON_A else KEYCODE_BUTTON_B, 6.5f, 4.9f, 1.8f, 1.8f),
-            at(if (swap) "B" else "A", if (swap) KEYCODE_BUTTON_B else KEYCODE_BUTTON_A, 8.7f, 3.7f, 1.8f, 1.8f),
-            at("TA", -KEYCODE_BUTTON_A, 8.8f, 5.9f, 1.2f, 1.2f).takeIf { turbo },
-            at("TB", -KEYCODE_BUTTON_B, 6.4f, 3.0f, 1.2f, 1.2f).takeIf { turbo },
+            // The DS has four face buttons in a diamond
+            at(if (swap) "A" else "B", if (swap) KEYCODE_BUTTON_A else KEYCODE_BUTTON_B, if (ds) 7.6f else 6.5f, if (ds) 5.6f else 4.9f, if (ds) 1.6f else 1.8f, if (ds) 1.6f else 1.8f),
+            at(if (swap) "B" else "A", if (swap) KEYCODE_BUTTON_B else KEYCODE_BUTTON_A, if (ds) 9.0f else 8.7f, if (ds) 4.3f else 3.7f, if (ds) 1.6f else 1.8f, if (ds) 1.6f else 1.8f),
+            at("X", KEYCODE_BUTTON_X, 7.6f, 3.0f, 1.6f, 1.6f).takeIf { ds },
+            at("Y", KEYCODE_BUTTON_Y, 6.2f, 4.3f, 1.6f, 1.6f).takeIf { ds },
+            at("TA", -KEYCODE_BUTTON_A, 8.8f, 5.9f, 1.2f, 1.2f).takeIf { turbo && !ds },
+            at("TB", -KEYCODE_BUTTON_B, 6.4f, 3.0f, 1.2f, 1.2f).takeIf { turbo && !ds },
             at("C1", COMBO, 5.0f, 1.0f, 1.5f, 1.0f).takeIf { combos[0] != "Off" },
             at("C2", COMBO + 1, 5.0f, 2.3f, 1.5f, 1.0f).takeIf { combos[1] != "Off" },
             at("SELECT", KEYCODE_BUTTON_SELECT, 3.7f, 7.7f, 2.1f, 0.9f),
@@ -253,7 +259,39 @@ class GamePad(context: Context, private val send: (action: Int, key: Int) -> Uni
             }
         }
         update(now)
+        if (ds) forward(event)
         return true
+    }
+
+    private fun onControl(x: Float, y: Float): Boolean {
+        if (hypot(x - padX, y - padY) < 2.5f * u * scale) return true
+        val slack = 0.25f * u
+        return buttons.any { x >= it.box.left - slack && x <= it.box.right + slack && y >= it.box.top - slack && y <= it.box.bottom + slack }
+    }
+
+    /** One finger that started away from every control acts as the stylus. */
+    private fun forward(event: MotionEvent) {
+        val sink = touchThrough ?: return
+        val action = event.actionMasked
+        val starting = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
+        if (starting && screenId < 0 && !onControl(event.getX(event.actionIndex), event.getY(event.actionIndex))) {
+            screenId = event.getPointerId(event.actionIndex)
+        }
+        if (screenId < 0) return
+        val index = event.findPointerIndex(screenId)
+        val lifted = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
+            (action == MotionEvent.ACTION_POINTER_UP && event.getPointerId(event.actionIndex) == screenId)
+        if (index >= 0) {
+            val kind = when {
+                lifted -> MotionEvent.ACTION_UP
+                starting && event.getPointerId(event.actionIndex) == screenId -> MotionEvent.ACTION_DOWN
+                else -> MotionEvent.ACTION_MOVE
+            }
+            val copy = MotionEvent.obtain(event.downTime, event.eventTime, kind, event.getX(index), event.getY(index), 0)
+            sink(copy)
+            copy.recycle()
+        }
+        if (lifted) screenId = -1
     }
 
     private fun drag(e: MotionEvent): Boolean {

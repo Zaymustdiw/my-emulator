@@ -8,7 +8,7 @@ import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
-/** A folder the user keeps games in. New .gba and .zip files in it are added to the library. */
+/** A folder the user keeps games in. New .gba, .nds and .zip files in it are added to the library. */
 object GameFolder {
     private fun prefs(context: Context) = context.getSharedPreferences("gamefolder", Context.MODE_PRIVATE)
 
@@ -41,7 +41,7 @@ object GameFolder {
                         if (depth < 3) runCatching { walk(child, depth + 1) }
                         continue
                     }
-                    if (!name.endsWith(".gba", true) && !name.endsWith(".zip", true)) continue
+                    if (!Games.isGame(name) && !name.endsWith(".zip", true)) continue
                     val mark = "$child:${it.getLong(3)}"
                     if (mark in seen) continue
                     runCatching {
@@ -66,12 +66,13 @@ object GameFolder {
         if (name.endsWith(".zip", true)) {
             val zip = ZipInputStream(input)
             var entry = zip.nextEntry
-            while (entry != null && !entry.name.endsWith(".gba", true)) entry = zip.nextEntry
+            while (entry != null && !Games.isGame(entry.name)) entry = zip.nextEntry
             if (entry == null) return false
             title = File(entry.name).name
             source = zip
         }
-        val target = File(roms, title.dropLast(4) + ".gba")
+        val ext = title.substringAfterLast('.').lowercase()
+        val target = File(roms, title.dropLast(ext.length) + ext)
         if (target.exists()) return false
         val part = File(roms.parentFile, "import.part")
         part.outputStream().use { source.copyTo(it) }
