@@ -734,17 +734,17 @@ class MainActivity : ComponentActivity() {
     private fun details(rom: File) {
         val info = GameInfo.get(this, rom.name)
         val text = buildString {
-            if (info == null) append("No details yet. Search online, or type the original game's name.\\n\\n")
+            if (info == null) append("No details yet. Search online, or type the original game's name.\n\n")
             else {
-                append(info.name).append("\\n\\n")
+                append(info.name).append("\n\n")
                 listOf("Developer" to info.developer, "Genre" to info.genre, "Released" to info.year).forEach { (k, v) ->
-                    append(k).append(": ").append(v.ifEmpty { "Unknown" }).append('\\n')
+                    append(k).append(": ").append(v.ifEmpty { "Unknown" }).append('\n')
                 }
-                append('\\n').append(if (info.about.isEmpty()) "No description found." else info.about + "\\n\\nDescription: Wikipedia, CC BY-SA")
-                append("\\n\\n")
+                append('\n').append(if (info.about.isEmpty()) "No description found." else info.about + "\n\nDescription: Wikipedia, CC BY-SA")
+                append("\n\n")
             }
             append("Played: ").append(PlayLog.length(library.getLong("time.${rom.name}", 0)))
-            append("\\nFile: %.1f MB".format(rom.length() / 1048576f))
+            append("\nFile: %.1f MB".format(rom.length() / 1048576f))
         }
         AlertDialog.Builder(this).setTitle(title(rom)).setMessage(text)
             .setPositiveButton("Close", null)
