@@ -182,8 +182,8 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             tile("Resume", "") { close() },
             tile("Restart", "") { ask("Restart the game?", "Unsaved progress is lost.", "Restart") { activity.restart(); close() } },
             tile("Screenshot", "Save picture") { activity.screenshot() },
-            tile("Rewind", if (context.on("rewind")) "${activity.rewindCount}s kept" else "Turn on") {
-                if (context.on("rewind")) { activity.rewind(5); close() }
+            tile("Rewind", if (activity.rewindEnabled()) "${activity.rewindCount}s kept" else "Turn on") {
+                if (activity.rewindEnabled()) { activity.rewind(5); close() }
                 else { context.prefs().edit().putString("rewind", "On").apply(); activity.settingChanged("rewind"); main() }
             },
             tile("Sound", if (activity.soundOn) "On" else "Off") { activity.toggleSound(); main() },

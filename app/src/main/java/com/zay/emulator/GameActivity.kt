@@ -51,6 +51,8 @@ class GameActivity : ComponentActivity() {
     private var rewindButton: TextView? = null
     val rewindCount get() = history.size
     val cheats by lazy { CheatStore(this, name) }
+    /** DS states are big, so DS only rewinds when asked for it separately. */
+    fun rewindEnabled() = on("rewind") && (!ds || on("dsRewind"))
     val ds by lazy { Games.isDs(name) }
     private var lastWide: Boolean? = null
     private var touching = false
@@ -118,6 +120,8 @@ class GameActivity : ComponentActivity() {
         game = GLRetroView(this, data)
         lifecycle.addObserver(game)
         game.keepScreenOn = on("awake")
+        // Keeps the CPU from throttling during long DS sessions (ignored by phones without support)
+        if (ds) runCatching { window.setSustainedPerformanceMode(true) }
         soundOn = on("sound")
         game.audioEnabled = soundOn
         pad = newPad()
@@ -157,7 +161,7 @@ class GameActivity : ComponentActivity() {
             }
         }
 
-        rewindButton = tool(R.drawable.ic_rewind, "Rewind") { rewind(3) }.apply { visibility = if (on("rewind")) View.VISIBLE else View.GONE }
+        rewindButton = tool(R.drawable.ic_rewind, "Rewind") { rewind(3) }.apply { visibility = if (rewindEnabled()) View.VISIBLE else View.GONE }
 
         val editBar = LinearLayout(this).apply { visibility = View.GONE }
         fun editTool(text: String, onClick: () -> Unit) = editBar.addView(label(text, 15f).apply {
@@ -233,9 +237,9 @@ class GameActivity : ComponentActivity() {
             if (running) {
                 seconds++
                 // A picture now and then, so the library has a preview even if the menu is never opened
-                if (seconds % 60 == 15) capture {}
+                if (seconds % (if (ds) 300 else 60) == 15) capture {}
                 val every = setting("autoEvery").substringBefore(' ').toIntOrNull()
-                if (on("rewind")) readState { state ->
+                if (rewindEnabled()) readState { state ->
                     history.addLast(state)
                     // A DS state is large, so only a few are kept
                     val keep = setting("rewindSeconds").dropLast(1).toInt().let { if (ds) minOf(it, 5) else it }
@@ -270,8 +274,8 @@ class GameActivity : ComponentActivity() {
         game.audioEnabled = soundOn && !(on("ffMute") && speed > 1)
         applyFilter()
         game.updateVariables(*coreVariables())
-        if (!on("rewind")) history.clear()
-        rewindButton?.visibility = if (on("rewind")) View.VISIBLE else View.GONE
+        if (!rewindEnabled()) history.clear()
+        rewindButton?.visibility = if (rewindEnabled()) View.VISIBLE else View.GONE
         loadTheme()
         overlay.setBackgroundColor(Color.argb(248, Color.red(BG), Color.green(BG), Color.blue(BG)))
         // The pad reads its options when created, so swap in a fresh one

@@ -83,6 +83,7 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("dsBigSize", "Big screen size", listOf("Medium", "Large"), "Large", note = "How much larger the big screen is in Big top and Big bottom"),
         Opt("dsGap", "Gap between screens", listOf("None", "Small", "Medium", "Large"), "None", note = "Space between the two screens"),
         Opt("dsCore", "DS core", listOf("melonDS", "DeSmuME"), note = "Try the other one if a game runs slowly"),
+        Opt("dsRewind", "DS rewind", OFF_ON, note = "Off keeps DS smooth. Rewind must also be on in Gameplay"),
         Opt("dsThreaded", "Threaded rendering", ON_OFF, note = "melonDS only. Faster on multi-core phones"),
         Opt("dsJit", "Fast CPU mode", ON_OFF, note = "melonDS only. Turn off if a game crashes"),
     ),
