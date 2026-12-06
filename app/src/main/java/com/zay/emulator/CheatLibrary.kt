@@ -14,7 +14,7 @@ class LibraryCheat(val title: String, val code: String)
  */
 object CheatLibrary {
     private const val BASE = "https://raw.githubusercontent.com/libretro/libretro-database/master/cht"
-    private const val INDEX = "https://api.github.com/repos/libretro/libretro-database/git/trees/master:cht/"
+    private const val TREE = "https://api.github.com/repos/libretro/libretro-database/git/trees/"
     private val SUFFIX = Regex("\\s*\\((code ?breaker|gameshark|diff)\\)$", RegexOption.IGNORE_CASE)
 
     fun system(rom: String) = if (Games.isDs(rom)) "Nintendo - Nintendo DS" else "Nintendo - Game Boy Advance"
@@ -68,13 +68,23 @@ object CheatLibrary {
         val cache = File(context.cacheDir, "cht-index-${system.substringAfterLast(' ')}.txt")
         if (cache.exists() && System.currentTimeMillis() - cache.lastModified() < 30L * 86_400_000) return cache.readLines()
         return runCatching {
-            val tree = JSONObject(GameInfo.download(INDEX + encode(system)).decodeToString()).getJSONArray("tree")
-            val names = (0 until tree.length()).map { tree.getJSONObject(it).getString("path") }.filter { it.endsWith(".cht") }
-            check(names.isNotEmpty()) { "Empty list" }
+            // One folder at a time, so no path has to be encoded into a single address
+            fun entries(sha: String) = JSONObject(GameInfo.download(TREE + sha).decodeToString()).getJSONArray("tree").let { t ->
+                (0 until t.length()).map { t.getJSONObject(it) }
+            }
+            fun child(sha: String, name: String) = entries(sha).first { it.getString("path") == name }.getString("sha")
+            val names = entries(child(child("master", "cht"), system)).map { it.getString("path") }.filter { it.endsWith(".cht") }
+            check(names.isNotEmpty()) { "The list is empty" }
             cache.writeText(names.joinToString("\n"))
             names
         }.getOrElse { if (cache.exists()) cache.readLines() else throw it }
     }
+
+    /** Used when the file list cannot be loaded: tries the file names a game is normally stored under. */
+    fun direct(rom: String, name: String): List<LibraryCheat>? =
+        listOf(" (Code Breaker)", "", " (CodeBreaker)", " (Gameshark)", " (Codebreaker)").firstNotNullOfOrNull { tag ->
+            runCatching { download(rom, "$name$tag.cht") }.getOrNull()?.takeIf { it.isNotEmpty() }
+        }
 
     fun download(rom: String, file: String): List<LibraryCheat> =
         parse(GameInfo.download("$BASE/${encode(system(rom))}/${encode(file)}").decodeToString())

@@ -358,10 +358,16 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     private fun findCheats() {
         Toast.makeText(context, "Looking for cheats…", Toast.LENGTH_SHORT).show()
         Thread {
-            val result = runCatching { CheatLibrary.files(context, activity.romName) to GameInfo.get(context, activity.romName)?.name }
+            val name = GameInfo.get(context, activity.romName)?.name
+            val result = runCatching { CheatLibrary.files(context, activity.romName) }
+            // If the list is unavailable, the usual file names are tried directly
+            val direct = if (result.isFailure && name != null) CheatLibrary.direct(activity.romName, name) else null
             activity.runOnUiThread {
-                result.onSuccess { (files, name) -> chooseCheatFile(files, name) }
-                    .onFailure { Toast.makeText(context, "Could not reach the cheat library. Check your internet connection.", Toast.LENGTH_LONG).show() }
+                when {
+                    direct != null -> pickCheats(direct)
+                    result.isSuccess -> chooseCheatFile(result.getOrThrow(), name)
+                    else -> Toast.makeText(context, "Could not load the cheat library: ${result.exceptionOrNull()?.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+                }
             }
         }.start()
     }
@@ -400,7 +406,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             val result = runCatching { CheatLibrary.download(activity.romName, file) }
             activity.runOnUiThread {
                 result.onSuccess { pickCheats(it) }
-                    .onFailure { Toast.makeText(context, "Download failed. Check your internet connection.", Toast.LENGTH_LONG).show() }
+                    .onFailure { Toast.makeText(context, "Download failed: ${it.message ?: it.javaClass.simpleName}", Toast.LENGTH_LONG).show() }
             }
         }.start()
     }
