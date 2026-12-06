@@ -21,23 +21,27 @@ object CheatLibrary {
 
     private fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 
+    /** Letters and digits only. Unlike key this keeps the region and version tags, because cheats differ between them. */
+    private fun key(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase().replace(Regex("[^a-z0-9]"), "")
+
     /** The game's name as the files are named, without the .cht and the code-device note. */
     fun baseName(file: String) = file.removeSuffix(".cht").replace(SUFFIX, "")
 
     /** Files for exactly this game, then (as a second list) the same title in other regions or versions. */
     fun candidates(files: List<String>, name: String): Pair<List<String>, List<String>> {
-        val wanted = Dat.plain(name)
-        val exact = files.filter { Dat.plain(baseName(it)) == wanted }
-        val title = Dat.plain(name.substringBefore(" ("))
-        val similar = files.filter { it !in exact && Dat.plain(baseName(it).substringBefore(" (")) == title }
+        val wanted = key(name)
+        val exact = files.filter { key(baseName(it)) == wanted }
+        val title = key(name.substringBefore(" ("))
+        val similar = files.filter { it !in exact && key(baseName(it).substringBefore(" (")) == title }
         return exact to similar.sortedBy { it.length }.take(20)
     }
 
     /** Files whose name holds every word of [query]. */
     fun search(files: List<String>, query: String): List<String> {
-        val words = query.split(Regex("[^A-Za-z0-9]+")).map { Dat.plain(it) }.filter { it.isNotEmpty() }
+        val words = query.split(Regex("[^A-Za-z0-9]+")).map { key(it) }.filter { it.isNotEmpty() }
         if (words.isEmpty()) return emptyList()
-        return files.filter { file -> val plain = Dat.plain(file.removeSuffix(".cht")); words.all { it in plain } }
+        return files.filter { file -> val plain = key(file.removeSuffix(".cht")); words.all { it in plain } }
             .sortedBy { it.length }.take(30)
     }
 
