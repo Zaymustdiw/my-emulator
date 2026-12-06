@@ -540,6 +540,9 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    /** The file name of the game, used to look it up online. */
+    val romName: String get() = name
+
     private var wiping = false
     private var incoming: ByteArray? = null
 

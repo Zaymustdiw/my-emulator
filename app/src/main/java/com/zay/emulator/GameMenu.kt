@@ -327,6 +327,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             activity.cheats.save(list)
             activity.applyCheats()
         }
+        wide("Find cheats online") { findCheats() }
         wide("Add cheat") { editCheat(list, null) }
         if (list.isEmpty()) add(context.label("No cheats yet. CodeBreaker and GameShark codes are supported.", 13f, MUTED))
         list.groupBy { it.folder }.forEach { (folder, cheats) ->
@@ -351,6 +352,121 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         if (list.isNotEmpty()) {
             wide("Turn all off") { list.forEach { it.enabled = false }; store(); main() }
             add(context.label("Tap a cheat's name to edit or delete it. Some effects stay until you restart.", 12f, MUTED))
+        }
+    }
+
+    private fun findCheats() {
+        Toast.makeText(context, "Looking for cheats…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val result = runCatching { CheatLibrary.files(context, activity.romName) to GameInfo.get(context, activity.romName)?.name }
+            activity.runOnUiThread {
+                result.onSuccess { (files, name) -> chooseCheatFile(files, name) }
+                    .onFailure { Toast.makeText(context, "Could not reach the cheat library. Check your internet connection.", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun chooseCheatFile(files: List<String>, name: String?) {
+        val (exact, similar) = if (name != null) CheatLibrary.candidates(files, name) else emptyList<String>() to emptyList()
+        if (exact.size == 1) return loadCheats(exact[0])
+        val options = exact + similar
+        if (options.isEmpty()) return searchCheats(files, "No cheats were found under this game name. Search for it by name instead.")
+        offerFiles(files, options, "Pick the version that matches your game")
+    }
+
+    private fun offerFiles(files: List<String>, options: List<String>, title: String) {
+        AlertDialog.Builder(context).setTitle(title)
+            .setItems(options.map { CheatLibrary.baseName(it) }.toTypedArray()) { _, i -> loadCheats(options[i]) }
+            .setNeutralButton("Search by name") { _, _ -> searchCheats(files, "") }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun searchCheats(files: List<String>, note: String) {
+        val input = field("Game name, for example: pokemon emerald", activity.romName.substringBeforeLast('.').replace(Regex("[_.]"), " "))
+        AlertDialog.Builder(context).setTitle("Search cheats").setMessage(note.ifEmpty { null }).setView(input)
+            .setPositiveButton("Search") { _, _ ->
+                val found = CheatLibrary.search(files, input.text.toString())
+                if (found.isEmpty()) searchCheats(files, "Nothing matched. Try fewer words.")
+                else offerFiles(files, found, "${found.size} found")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun loadCheats(file: String) {
+        Toast.makeText(context, "Downloading cheats…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val result = runCatching { CheatLibrary.download(activity.romName, file) }
+            activity.runOnUiThread {
+                result.onSuccess { pickCheats(it) }
+                    .onFailure { Toast.makeText(context, "Download failed. Check your internet connection.", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun pickCheats(found: List<LibraryCheat>) {
+        val have = activity.cheats.load().map { it.code }.toSet()
+        val fresh = found.filter { it.code !in have }
+        if (found.isEmpty()) return Toast.makeText(context, "That file has no cheats this game can use", Toast.LENGTH_LONG).show()
+        if (fresh.isEmpty()) return Toast.makeText(context, "All of these cheats are already in your list", Toast.LENGTH_LONG).show()
+        val picked = HashSet<LibraryCheat>()
+        var shown = fresh
+        val rows = object : BaseAdapter() {
+            override fun getCount() = shown.size
+            override fun getItem(position: Int) = shown[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convert: View?, parent: android.view.ViewGroup): View {
+                val row = (convert as? CheckedTextView) ?: CheckedTextView(context).apply {
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                    checkMarkDrawable = android.graphics.drawable.ColorDrawable(0)
+                }
+                row.text = shown[position].title
+                row.isChecked = shown[position] in picked
+                row.setTextColor(if (row.isChecked) ACCENT else LIGHT)
+                return row
+            }
+        }
+        val list = ListView(context).apply {
+            adapter = rows
+            setOnItemClickListener { _, _, i, _ -> val c = shown[i]; if (!picked.add(c)) picked.remove(c); rows.notifyDataSetChanged() }
+        }
+        val filter = field("Filter these cheats", "").apply {
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val q = s.toString().trim()
+                    shown = if (q.isEmpty()) fresh else fresh.filter { it.title.contains(q, true) }
+                    rows.notifyDataSetChanged()
+                }
+            })
+        }
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), 0)
+            addView(filter, LinearLayout.LayoutParams(-1, -2))
+            addView(list, LinearLayout.LayoutParams(-1, dp(340)))
+        }
+        val dialog = AlertDialog.Builder(context).setTitle("${fresh.size} cheats found")
+            .setMessage("Tick the ones you want. They are added switched off, so turn them on one at a time to see which work with your game.")
+            .setView(box)
+            .setPositiveButton("Add selected") { _, _ ->
+                if (picked.isEmpty()) return@setPositiveButton
+                val all = activity.cheats.load()
+                fresh.filter { it in picked }.forEach { all.add(Cheat(it.title, it.code, false, "Cheat library")) }
+                activity.cheats.save(all)
+                activity.applyCheats()
+                Toast.makeText(context, "Added ${picked.size} cheats, switched off", Toast.LENGTH_LONG).show()
+                main()
+            }
+            .setNeutralButton("Select shown", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            if (shown.all { it in picked }) picked.removeAll(shown.toSet()) else picked.addAll(shown)
+            rows.notifyDataSetChanged()
         }
     }
 

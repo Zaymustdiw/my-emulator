@@ -61,7 +61,7 @@ object GameInfo {
 
     private fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 
-    private fun download(address: String): ByteArray {
+    fun download(address: String): ByteArray {
         val link = URL(address).openConnection() as HttpURLConnection
         link.connectTimeout = 10_000
         link.readTimeout = 20_000
