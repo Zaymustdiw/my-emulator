@@ -181,6 +181,9 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
         section("Game", listOf(
             tile("Resume", "") { close() },
             tile("Restart", "") { ask("Restart the game?", "Unsaved progress is lost.", "Restart") { activity.restart(); close() } },
+            tile("Reset game", "Erase everything") {
+                ask("Reset this game?", "This permanently removes ALL progress for this game: its save data, quick save, auto save and every save slot. The game starts again from the very beginning.\n\nA backup copy of the save is kept in Files > Saves.", "Erase and reset") { activity.wipeGame() }
+            },
             tile("Screenshot", "Save picture") { activity.screenshot() },
             tile("Rewind", if (activity.rewindEnabled()) "${activity.rewindCount}s kept" else "Turn on") {
                 if (activity.rewindEnabled()) { activity.rewind(5); close() }

@@ -1,6 +1,7 @@
 package com.zay.emulator
 
 import android.graphics.Color
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.View
@@ -533,6 +534,20 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    private var wiping = false
+
+    /** Starts the game from nothing: save data, quick save, auto save and all slots are removed (the save is backed up first). */
+    fun wipeGame() {
+        wiping = true
+        timer.removeCallbacks(tick)
+        runCatching { SaveFiles.clear(filesDir, name) }
+        (listOf("srm", "quick", "auto") + (1..6).map { slot(it).name.removePrefix("$name.") }).forEach { file(it).delete() }
+        history.clear()
+        val again = Intent(intent)
+        finish()
+        startActivity(again)
+    }
+
     fun restart() {
         game.reset()
         applyCheats()
@@ -587,8 +602,8 @@ class GameActivity : ComponentActivity() {
         }
         if (::game.isInitialized) {
             pad.release()
-            if (on("autoSave")) runCatching { file("auto").writeBytes(game.serializeState()) }
-            runCatching { game.serializeSRAM().let { if (it.isNotEmpty()) file("srm").writeBytes(it) } }
+            if (!wiping && on("autoSave")) runCatching { file("auto").writeBytes(game.serializeState()) }
+            if (!wiping) runCatching { game.serializeSRAM().let { if (it.isNotEmpty()) file("srm").writeBytes(it) } }
         }
         val app = applicationContext
         Profile.game = null
