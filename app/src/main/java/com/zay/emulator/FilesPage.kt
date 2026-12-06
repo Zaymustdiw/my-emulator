@@ -46,13 +46,11 @@ class FilesPage(private val activity: ComponentActivity) {
     }
     private val savPicker = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val game = savTarget
-        if (uri != null && game != null) work("Save imported. The old one is kept as a .bak file") {
-            require(nameOf(uri).substringAfterLast('.').lowercase() in listOf("sav", "srm")) { "Pick a .sav or .srm file" }
-            val save = File(root, "${game.name}.srm")
-            if (save.exists()) save.copyTo(File(root, "${game.name}.srm.bak"), overwrite = true)
-            copyIn(uri, save)
+        if (uri != null && game != null) loadThenConfirm(game) {
+            activity.contentResolver.openInputStream(uri)!!.use { SaveFiles.read(nameOf(uri), it) }
         }
     }
+    private var mode = "Files"
 
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -137,13 +135,17 @@ class FilesPage(private val activity: ComponentActivity) {
         val into = host ?: return
         if (!folder.isDirectory) folder = root
         selected.removeAll { !it.exists() }
-        back.isEnabled = selected.isNotEmpty() || folder != root
+        back.isEnabled = mode == "Files" && (selected.isNotEmpty() || folder != root)
         into.removeAllViews()
         fun add(view: View) = into.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
 
         val path = folder.path.removePrefix(root.path).ifEmpty { "/" }
         add(activity.label("Files  $path", 18f, LIGHT))
         add(activity.label("${readable(size(root))} used by Lumière", 12f, MUTED))
+        add(strip(listOf("Files", "Saves").map { m ->
+            button(m) { mode = m; draw() }.apply { if (m == mode) { background = activity.rounded(ACCENT); setTextColor(BG) } }
+        }))
+        if (mode == "Saves") return drawSaves(into)
 
         val tools = mutableListOf<View>()
         if (selected.isEmpty()) {
@@ -200,6 +202,139 @@ class FilesPage(private val activity: ComponentActivity) {
         }, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(12) })
     }
 
+    private fun titleOf(game: File) =
+        activity.getSharedPreferences("library", 0).getString("title.${game.name}", null) ?: game.nameWithoutExtension
+
+    private fun games() = File(root, "roms").listFiles().orEmpty().filter { isGame(it) }.sortedBy { titleOf(it).lowercase() }
+
+    private fun drawSaves(into: LinearLayout) {
+        into.addView(activity.label("To use a finished save, download the save file for the same game and version, " +
+            "then tap the game and choose Use a save file. Your current save is backed up first.", 12f, MUTED),
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val all = games()
+        if (all.isEmpty()) list.addView(activity.label("Add a game to your library first", 14f, MUTED))
+        all.forEach { list.addView(saveRow(it), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }) }
+        into.addView(ScrollView(activity).apply {
+            isVerticalScrollBarEnabled = false
+            addView(list)
+        }, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(12) })
+    }
+
+    private fun saveRow(game: File) = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = activity.pill(CARD, 16)
+        setPadding(dp(14), dp(11), dp(10), dp(11))
+        val save = SaveFiles.file(root, game.name)
+        val backups = SaveFiles.backups(root, game.name).size
+        addView(activity.label(Games.system(game.name), 11f, ACCENT), LinearLayout.LayoutParams(dp(46), -2))
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(activity.label(titleOf(game), 14f, LIGHT))
+            val detail = if (save.exists()) "Save ${readable(save.length())}  |  " +
+                DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(save.lastModified())) else "No save yet"
+            addView(activity.label(detail + if (backups > 0) "  |  $backups backup(s)" else "", 11f, MUTED))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(activity.label("Manage", 12f, ACCENT).apply { setPadding(dp(10), dp(8), dp(6), dp(8)) })
+        tap(16) { saveOptions(game) }
+    }
+
+    private fun saveOptions(game: File) {
+        val save = SaveFiles.file(root, game.name)
+        val backups = SaveFiles.backups(root, game.name)
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions.add("Use a save file" to { savTarget = game; savPicker.launch(arrayOf("*/*")) })
+        actions.add("Download a save from a link" to { askLink(game) })
+        if (save.exists()) actions.add("Export this save" to { exporting = save; exporter.launch(titleOf(game) + ".sav") })
+        if (save.exists()) actions.add("Back up this save now" to { work("Backed up") { SaveFiles.snapshot(root, game.name) } })
+        if (backups.isNotEmpty()) actions.add("Restore a backup (${backups.size})" to { pickBackup(game, backups) })
+        if (save.exists() && !Games.isDs(game.name)) actions.add("Edit values" to { SaveEditor(activity, save) { draw() }.show() })
+        if (save.exists()) actions.add("Delete this save" to {
+            confirm("Delete the save for ${titleOf(game)}? A backup is kept, so you can restore it.") {
+                work("Deleted. A backup was kept") { SaveFiles.clear(root, game.name) }
+            }
+        })
+        AlertDialog.Builder(activity).setTitle(titleOf(game))
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
+    }
+
+    private fun askLink(game: File) {
+        val input = EditText(activity).apply { hint = "https://..."; setSingleLine() }
+        AlertDialog.Builder(activity).setTitle("Link to a save file").setView(input)
+            .setMessage("Paste a direct link to a .sav file or a .zip that holds one.")
+            .setPositiveButton("Download") { _, _ ->
+                val link = input.text.toString().trim()
+                if (link.isNotEmpty()) loadThenConfirm(game) { download(link) }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun download(link: String): Pair<String, ByteArray> {
+        val url = java.net.URL(link)
+        require(url.protocol == "https" || url.protocol == "http") { "Use an http or https link" }
+        val connection = url.openConnection() as java.net.HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        try {
+            check(connection.responseCode == 200) { "The server answered ${connection.responseCode}" }
+            val name = url.path.substringAfterLast('/').ifEmpty { "save.sav" }
+            return connection.inputStream.use { SaveFiles.read(name, it) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun pickBackup(game: File, backups: List<File>) {
+        val labels = backups.map {
+            val time = it.nameWithoutExtension.toLongOrNull() ?: it.lastModified()
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time)) + "  |  " + readable(it.length())
+        }
+        AlertDialog.Builder(activity).setTitle("Restore which backup?")
+            .setItems(labels.toTypedArray()) { _, i ->
+                confirm("Replace the current save with this backup? The current one is backed up first.") {
+                    work("Backup restored") { SaveFiles.restore(root, game.name, backups[i]) }
+                }
+            }
+            .show()
+    }
+
+    /** Reads the save away from the screen thread, then asks before replacing anything. */
+    private fun loadThenConfirm(game: File, produce: () -> Pair<String, ByteArray>) {
+        toast("Loading the save...")
+        Thread {
+            val result = runCatching(produce)
+            activity.runOnUiThread {
+                if (activity.isDestroyed) return@runOnUiThread
+                result.onSuccess { (label, bytes) -> confirmApply(game, label, bytes) }
+                    .onFailure { toast("Failed: ${it.message ?: it.javaClass.simpleName}") }
+            }
+        }.start()
+    }
+
+    private fun confirmApply(game: File, label: String, bytes: ByteArray) {
+        val data = SaveFiles.raw(bytes)
+        val note = SaveFiles.sizeNote(data.size, Games.isDs(game.name))
+        val current = SaveFiles.file(root, game.name)
+        val message = buildString {
+            append("Replace the save for ${titleOf(game)}?\n\nNew save: $label, ${readable(data.size.toLong())}")
+            if (current.exists()) {
+                append("\nCurrent save: ${readable(current.length())}. It is backed up first and can be restored here.")
+                if (current.length() != data.size.toLong()) append("\n\nThe size differs from your current save, so the game may not accept it.")
+            }
+            note?.let { append("\n\n").append(it) }
+            append("\n\nThe game continues from this save the next time you open it. Use a save made for the same game and version.")
+        }
+        AlertDialog.Builder(activity).setTitle("Use this save?").setMessage(message)
+            .setPositiveButton(if (note != null) "Use anyway" else "Replace") { _, _ ->
+                if (data.isEmpty()) return@setPositiveButton toast("The file is empty")
+                work("Save replaced. Open the game to continue from it") { SaveFiles.apply(root, game.name, data) }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun row(file: File) = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
         val chosen = file in selected
@@ -243,10 +378,17 @@ class FilesPage(private val activity: ComponentActivity) {
                 file.copyTo(free(File(roms, file.name)))
             }
         })
-        if (isGame(file)) actions.add("Import .sav for this game" to { savTarget = file; savPicker.launch(arrayOf("*/*")) })
+        if (isGame(file)) actions.add("Use a save file for this game" to { savTarget = file; savPicker.launch(arrayOf("*/*")) })
         if (file.extension.lowercase() in listOf("srm", "sav")) {
             actions.add("Edit values" to { SaveEditor(activity, file) { draw() }.show() })
         }
+        if (file.isFile && file.extension.lowercase() in listOf("srm", "sav", "dsv")) actions.add("Use as a game's save" to {
+            val all = games()
+            if (all.isEmpty()) toast("Add a game to your library first")
+            else AlertDialog.Builder(activity).setTitle("Which game?")
+                .setItems(all.map { titleOf(it) }.toTypedArray()) { _, i -> loadThenConfirm(all[i]) { file.name to file.readBytes() } }
+                .show()
+        })
         if (isGame(file) && File(root, "${file.name}.srm").exists()) {
             actions.add("Edit this game's save" to { SaveEditor(activity, File(root, "${file.name}.srm")) { draw() }.show() })
         }

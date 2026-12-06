@@ -1,6 +1,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M42,34 L42,74 L70,74" android:strokeColor="#F4F4F8" android:strokeWidth="7"
-        android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M66,35 Q68,45 78,47 Q68,49 66,59 Q64,49 54,47 Q64,45 66,35 Z" android:fillColor="#5EE6D0" />
+    <!-- An open ring of light around a bright core -->
+    <path android:pathData="M76.52,41 A26,26 0 1 1 62.89,29.57" android:strokeColor="#F4F4F8" android:strokeWidth="5"
+        android:strokeLineCap="round" android:fillColor="#00000000" />
+    <path android:pathData="M42,54 A12,12 0 1 1 66,54 A12,12 0 1 1 42,54 Z" android:fillColor="#5EE6D0" />
+    <path android:pathData="M67.5,34.08 A3.2,3.2 0 1 1 73.9,34.08 A3.2,3.2 0 1 1 67.5,34.08 Z" android:fillColor="#5EE6D0" />
 </vector>
