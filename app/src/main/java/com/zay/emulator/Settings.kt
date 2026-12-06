@@ -10,6 +10,7 @@ val SPEEDS = listOf("2x", "3x", "4x", "6x", "8x", "12x", "16x", "Max")
 const val MAX_SPEED = 64
 fun speedOf(text: String) = text.removeSuffix("x").toIntOrNull() ?: MAX_SPEED
 fun speedName(value: Int) = if (value >= MAX_SPEED) "Max" else "${value}x"
+val DS_LAYOUTS = listOf("Side by side", "Stacked", "Big top", "Big bottom", "Top only", "Bottom only")
 val COMBOS = listOf("Off", "A+B", "L+A", "R+A", "L+R", "Soft reset")
 val FILTERS = listOf("Default", "Sharp", "LCD", "CRT", "Smooth upscale", "Upscale plus")
 
@@ -73,8 +74,12 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("idle", "Idle loop optimisation", listOf("Remove Known", "Detect and Remove", "Don't Remove"), note = "Reduce wasted processor work"),
     ),
     "DS" to listOf(
-        Opt("dsCore", "DS core", listOf("melonDS", "DeSmuME"), note = "DeSmuME is lighter on slow phones"),
-        Opt("dsLandscape", "Landscape screens", listOf("Side by side", "Stacked"), note = "How the two screens sit when the phone is turned"),
+        Opt("dsSpeed", "Speed mode", listOf("Balanced", "Fast", "Fastest"), "Fast", note = "Fast turns off slow accuracy features. Fastest also skips some frames"),
+        Opt("dsLandscape", "Landscape screens", DS_LAYOUTS, "Side by side", note = "Layout when the phone is turned. Big top or Big bottom make one screen larger"),
+        Opt("dsPortrait", "Portrait screens", DS_LAYOUTS, "Stacked", note = "Layout when the phone is upright"),
+        Opt("dsBigSize", "Big screen size", listOf("Medium", "Large"), "Large", note = "How much larger the big screen is in Big top and Big bottom"),
+        Opt("dsGap", "Gap between screens", listOf("None", "Small", "Medium", "Large"), "None", note = "Space between the two screens"),
+        Opt("dsCore", "DS core", listOf("melonDS", "DeSmuME"), note = "Try the other one if a game runs slowly"),
         Opt("dsThreaded", "Threaded rendering", ON_OFF, note = "melonDS only. Faster on multi-core phones"),
         Opt("dsJit", "Fast CPU mode", ON_OFF, note = "melonDS only. Turn off if a game crashes"),
     ),

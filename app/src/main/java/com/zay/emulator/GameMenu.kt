@@ -207,6 +207,25 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             context.prefs().edit().putString("filter", it).apply()
             activity.applyFilter()
         })
+        if (activity.ds) {
+            val wideNow = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val key = if (wideNow) "dsLandscape" else "dsPortrait"
+            heading(if (wideNow) "DS screens (landscape)" else "DS screens (portrait)")
+            add(context.choiceRow(DS_LAYOUTS, context.setting(key)) {
+                context.prefs().edit().putString(key, it).apply()
+                activity.applyScreens()
+            })
+            heading("Big screen size")
+            add(context.choiceRow(listOf("Medium", "Large"), context.setting("dsBigSize")) {
+                context.prefs().edit().putString("dsBigSize", it).apply()
+                activity.applyScreens()
+            })
+            heading("Gap between screens")
+            add(context.choiceRow(listOf("None", "Small", "Medium", "Large"), context.setting("dsGap")) {
+                context.prefs().edit().putString("dsGap", it).apply()
+                activity.applyScreens()
+            })
+        }
         heading("Screen size (portrait)")
         add(context.choiceRow(listOf("70%", "85%", "100%", "115%", "130%", "150%"), context.setting("screenScale")) {
             context.prefs().edit().putString("screenScale", it).apply()

@@ -110,7 +110,8 @@ class GameActivity : ComponentActivity() {
                 "Top" -> ViewportAlignment.TOP; "Bottom" -> ViewportAlignment.BOTTOM
                 else -> ViewportAlignment.CENTER
             }
-            preferLowLatencyAudio = on("lowLatency")
+            // Tight audio timing crackles when a DS game is struggling, so the faster modes use a larger buffer
+            preferLowLatencyAudio = on("lowLatency") && !(ds && setting("dsSpeed") != "Balanced")
             skipDuplicateFrames = on("duplicates")
             variables = coreVariables()
         }
@@ -292,22 +293,61 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    private fun screenVariables(wide: Boolean): List<Variable> {
+        val choice = setting(if (wide) "dsLandscape" else "dsPortrait")
+        val gap = when (setting("dsGap")) { "Small" -> 6; "Medium" -> 12; "Large" -> 24; else -> 0 }.toString()
+        val large = setting("dsBigSize") == "Large"
+        return if (desmume) listOf(
+            Variable("desmume_screens_layout", when (choice) {
+                "Side by side" -> "left/right"; "Big top" -> "hybrid/top"; "Big bottom" -> "hybrid/bottom"
+                "Top only" -> "top only"; "Bottom only" -> "bottom only"; else -> "top/bottom"
+            }),
+            Variable("desmume_screens_gap", gap),
+            Variable("desmume_hybrid_layout_ratio", if (large) "3:1" else "2:1"),
+            Variable("desmume_hybrid_showboth_screens", "disabled"),
+        ) else listOf(
+            Variable("melonds_screen_layout", when (choice) {
+                "Side by side" -> "Left/Right"; "Big top" -> "Hybrid Top"; "Big bottom" -> "Hybrid Bottom"
+                "Top only" -> "Top Only"; "Bottom only" -> "Bottom Only"; else -> "Top/Bottom"
+            }),
+            Variable("melonds_screen_gap", gap),
+            Variable("melonds_hybrid_ratio", if (large) "3" else "2"),
+        )
+    }
+
+    /** How tall the picture is compared with its width in each DS layout. */
+    private fun screenShape(wide: Boolean) = when (setting(if (wide) "dsLandscape" else "dsPortrait")) {
+        "Side by side" -> 0.4f; "Big top", "Big bottom" -> 0.6f; "Top only", "Bottom only" -> 0.75f; else -> 1.5f
+    }
+
+    /** Applies a screen layout change straight away. */
+    fun applyScreens() {
+        game.updateVariables(*coreVariables())
+        arrange(root.width, root.height, bars)
+    }
+
     private fun coreVariables(wide: Boolean = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE): Array<Variable> {
-        if (ds) {
-            val side = wide && setting("dsLandscape") == "Side by side"
-            return if (desmume) arrayOf(
-                Variable("desmume_screens_layout", if (side) "left/right" else "top/bottom"),
-                Variable("desmume_pointer_type", "touch"),
-                Variable("desmume_frameskip", setting("frameskip")),
-            ) else arrayOf(
-                Variable("melonds_screen_layout", if (side) "Left/Right" else "Top/Bottom"),
-                Variable("melonds_touch_mode", "Touch"),
-                Variable("melonds_boot_directly", "enabled"),
-                Variable("melonds_threaded_renderer", if (on("dsThreaded")) "enabled" else "disabled"),
-                Variable("melonds_jit_enable", if (on("dsJit")) "enabled" else "disabled"),
-            )
-        }
-        return gbaVariables()
+        if (!ds) return gbaVariables()
+        val mode = setting("dsSpeed")
+        val fast = mode != "Balanced"
+        val skip = maxOf(setting("frameskip").toInt(), if (mode == "Fastest") 1 else 0).toString()
+        val engine = if (desmume) listOf(
+            // Bus-level timing is very accurate and very slow, so it is the first thing to turn off
+            Variable("desmume_advanced_timing", if (fast) "disabled" else "enabled"),
+            Variable("desmume_cpu_mode", if (fast) "jit" else "interpreter"),
+            Variable("desmume_num_cores", when (mode) { "Fastest" -> "3"; "Fast" -> "2"; else -> "1" }),
+            Variable("desmume_pointer_type", "touch"),
+            Variable("desmume_frameskip", skip),
+        ) else listOf(
+            Variable("melonds_touch_mode", "Touch"),
+            Variable("melonds_boot_directly", "enabled"),
+            Variable("melonds_threaded_renderer", if (on("dsThreaded")) "enabled" else "disabled"),
+            Variable("melonds_jit_enable", if (on("dsJit")) "enabled" else "disabled"),
+            Variable("melonds_jit_fast_memory", "enabled"),
+            Variable("melonds_jit_branch_optimisations", "enabled"),
+            Variable("melonds_jit_literal_optimisations", "enabled"),
+        )
+        return (screenVariables(wide) + engine).toTypedArray()
     }
 
     private fun gbaVariables() = arrayOf(
@@ -338,8 +378,8 @@ class GameActivity : ComponentActivity() {
         if (!wide && ds) {
             val barHeight = dp(56)
             val share = setting("screenScale").dropLast(1).toInt() / 100f
-            // Two screens stacked are 256 x 384, so the picture is tall
-            val gameHeight = minOf((w * 1.5f).toInt(), ((h - barHeight) * 0.62f * share.coerceIn(0.7f, 1.15f)).toInt())
+            // The picture is only as tall as the chosen layout needs
+            val gameHeight = minOf((w * screenShape(false)).toInt(), ((h - barHeight) * 0.62f * share.coerceIn(0.7f, 1.15f)).toInt())
             place(game, w, gameHeight, 0, top)
             place(bars, w, barHeight, gameHeight, top)
             place(pad, w, h - gameHeight - barHeight, gameHeight + barHeight, top)
