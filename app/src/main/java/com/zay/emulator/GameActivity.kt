@@ -62,7 +62,10 @@ class GameActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         name = intent.getStringExtra("rom") ?: return finish()
-        if (savedInstanceState == null) Trophies.count(this, "sessions")
+        if (savedInstanceState == null) {
+            Trophies.count(this, "sessions")
+            PlayLog.launched(this, name)
+        }
         Profile.game = name
         loadTheme()
         applyOrientation()
@@ -469,6 +472,8 @@ class GameActivity : ComponentActivity() {
             val times = getSharedPreferences("library", MODE_PRIVATE)
             val total = times.getLong("time.$name", 0) + (SystemClock.elapsedRealtime() - startedAt) / 1000
             times.edit().putLong("time.$name", total).apply()
+            PlayLog.played(this, (SystemClock.elapsedRealtime() - startedAt) / 1000)
+            startedAt = 0
         }
         if (::game.isInitialized) {
             pad.release()

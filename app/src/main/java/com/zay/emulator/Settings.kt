@@ -90,6 +90,7 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("glowTrail", "Glow trail", ON_OFF, note = "A fading tail while swiping"),
     ),
     "Library" to listOf(
+        Opt("autoInfo", "Automatic game info", ON_OFF, note = "Looks up covers and details online"),
         Opt("sort", "Sort games by", listOf("Recently played", "Name"), note = "Order of your library"),
         Opt("libraryView", "Library view", listOf("Shelf", "Grid", "List"), note = "Shelf is a row of covers"),
         Opt("columns", "Grid columns", listOf("Auto", "2", "3", "4", "5"), note = "Games per row"),

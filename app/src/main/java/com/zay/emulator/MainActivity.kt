@@ -24,6 +24,10 @@ import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import java.text.DateFormat
 import java.util.zip.ZipInputStream
 
 class MainActivity : ComponentActivity() {
@@ -52,7 +56,6 @@ class MainActivity : ComponentActivity() {
         scanGames(true)
     }
     private var scanning = false
-    private var coverFor: File? = null
 
     /** Looks for new games in the chosen folder without holding up the screen. */
     private fun scanGames(report: Boolean) {
@@ -66,7 +69,7 @@ class MainActivity : ComponentActivity() {
                 if (added == null) toast("Could not read the games folder. Choose it again in Settings.")
                 else if (added > 0) toast(if (added == 1) "1 game added" else "$added games added")
                 else if (report) toast("No new games found")
-                if (added != null && added > 0) { refresh(); announce() }
+                if (added != null && added > 0) { refresh(); announce(); fetchMissing() }
             }
         }.start()
     }
@@ -79,22 +82,20 @@ class MainActivity : ComponentActivity() {
         else if (earned.size > 1) toast("${earned.size} trophies earned")
     }
 
-    /** Chosen art, else a real screenshot. A missing or all-black one gets the "yet to play" tile instead. */
-    private fun picture(rom: File): Bitmap? {
-        val file = coverOf(rom)
-        if (!file.exists()) return null
-        val image = BitmapFactory.decodeFile(file.path) ?: return null
-        if (file.name.endsWith(".art.png")) return image
+    /** The first usable picture. All-black screenshots are skipped. */
+    private fun picture(rom: File, resume: Boolean): Bitmap? = coversOf(rom, resume).filter { it.exists() }.firstNotNullOfOrNull { file ->
+        val image = BitmapFactory.decodeFile(file.path) ?: return@firstNotNullOfOrNull null
+        if (!file.name.endsWith(".cover.png")) return@firstNotNullOfOrNull image
         val dots = Bitmap.createScaledBitmap(image, 8, 8, true)
         val lit = (0 until 64).any {
             val c = dots.getPixel(it % 8, it / 8)
             maxOf(Color.red(c), Color.green(c), Color.blue(c)) > 24
         }
-        return if (lit) image else null
+        if (lit) image else null
     }
 
-    private fun thumbnail(rom: File, large: Boolean): View {
-        picture(rom)?.let { image ->
+    private fun thumbnail(rom: File, large: Boolean, resume: Boolean = false): View {
+        picture(rom, resume)?.let { image ->
             return ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(image) }
         }
         val played = library.getLong("time.${rom.name}", 0) > 0 ||
@@ -179,22 +180,37 @@ class MainActivity : ComponentActivity() {
         addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
     }
 
+    private var editor: ArtEditor? = null
     private val coverPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val rom = coverFor
-        if (uri == null || rom == null) return@registerForActivityResult
+        if (uri == null) return@registerForActivityResult
         runCatching {
             // Large photos are scaled down while loading
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
-            val options = BitmapFactory.Options().apply { inSampleSize = maxOf(1, bounds.outWidth / 480) }
-            val image = contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, options) }!!
-            File(filesDir, "${rom.name}.art.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            val options = BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 1024) }
+            editor?.photo(contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, options) }!!)
         }.onFailure { Toast.makeText(this, "Could not use that picture", Toast.LENGTH_SHORT).show() }
-        refresh()
     }
-    /** Chosen cover art wins over the last screenshot. */
-    private fun coverOf(rom: File) =
-        File(filesDir, "${rom.name}.art.png").takeIf { it.exists() } ?: File(filesDir, "${rom.name}.cover.png")
+    private fun art(rom: File) = File(filesDir, "${rom.name}.art.png")
+    private fun thumbArt(rom: File) = File(filesDir, "${rom.name}.thumb.png")
+    private fun shot(rom: File) = File(filesDir, "${rom.name}.cover.png")
+
+    /** Library covers prefer box art; the continue card prefers where you left off. */
+    private fun coversOf(rom: File, resume: Boolean) =
+        if (resume) listOf(thumbArt(rom), shot(rom), art(rom), GameInfo.box(this, rom.name))
+        else listOf(art(rom), GameInfo.box(this, rom.name), shot(rom))
+
+    private fun editArt(rom: File, resume: Boolean) {
+        val target = if (resume) thumbArt(rom) else art(rom)
+        fun source(name: String, file: File): Pair<String, () -> Bitmap?> =
+            name to { if (file.exists()) BitmapFactory.decodeFile(file.path) else null }
+        editor = ArtEditor(this, if (resume) "Continue playing thumbnail" else "Library cover",
+            listOf(source("Current", target), source("Box art", GameInfo.box(this, rom.name)), source("Screenshot", shot(rom)))
+                .filter { it.second() != null },
+            { coverPicker.launch(arrayOf("image/*")) },
+            { image -> target.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }; refresh() },
+            { target.delete(); refresh() }).also { it.show() }
+    }
     private fun group(rom: File) = library.getString("group.${rom.name}", "").orEmpty()
 
     private fun play(rom: File) {
@@ -309,6 +325,7 @@ class MainActivity : ComponentActivity() {
         moveBackground()
         show(tab)
         scanGames(false)
+        fetchMissing()
         announce()
     }
 
@@ -414,6 +431,14 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             tap { trophiesPage() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) })
+        bar.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_stats)
+            setColorFilter(LIGHT)
+            contentDescription = "Statistics"
+            background = pill(CARD)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            tap { statsPage() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) })
         content.addView(bar)
         val games = column()
         list = games
@@ -497,10 +522,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Picture with rounded corners. */
-    private fun cover(rom: File, large: Boolean) = FrameLayout(this).apply {
+    private fun cover(rom: File, large: Boolean, resume: Boolean = false) = FrameLayout(this).apply {
         background = rounded(BG)
         clipToOutline = true
-        addView(thumbnail(rom, large), FrameLayout.LayoutParams(-1, -1))
+        addView(thumbnail(rom, large, resume), FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun icon(drawable: Int, color: Int) = ImageView(this).apply {
@@ -512,7 +537,7 @@ class MainActivity : ComponentActivity() {
         gravity = Gravity.CENTER_VERTICAL
         background = pill(CARD, 24)
         setPadding(dp(10), dp(10), dp(12), dp(10))
-        val art = cover(rom, false)
+        val art = cover(rom, false, true)
         art.addView(icon(R.drawable.ic_play, Color.WHITE).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(170, 0, 0, 0)) }
             setPadding(dp(6), dp(6), dp(6), dp(6))
@@ -656,16 +681,141 @@ class MainActivity : ComponentActivity() {
 
     private fun options(rom: File) {
         val fav = favourite(rom)
-        val items = arrayOf(if (fav) "Remove from favourites" else "Add to favourites", "Rename", "Collection", "Cover art", "Remove game")
+        val items = arrayOf("Game info", if (fav) "Remove from favourites" else "Add to favourites", "Rename", "Collection",
+            "Edit cover", "Edit thumbnail", "Remove game")
         AlertDialog.Builder(this).setTitle(title(rom)).setItems(items) { _, i ->
             when (i) {
-                0 -> { library.edit().putBoolean("fav.${rom.name}", !fav).apply(); refresh() }
-                1 -> rename(rom)
-                2 -> setGroup(rom)
-                3 -> { coverFor = rom; coverPicker.launch(arrayOf("image/*")) }
+                0 -> details(rom)
+                1 -> { library.edit().putBoolean("fav.${rom.name}", !fav).apply(); refresh() }
+                2 -> rename(rom)
+                3 -> setGroup(rom)
+                4 -> editArt(rom, false)
+                5 -> editArt(rom, true)
                 else -> confirmRemove(rom)
             }
         }.show()
+    }
+
+    private var looking = false
+
+    /** Fetches missing covers and details one game at a time. Stops quietly when offline. */
+    private fun fetchMissing() {
+        if (looking || !on("autoInfo")) return
+        val missing = roms.listFiles()?.filter { !GameInfo.tried(this, it.name) }.orEmpty()
+        if (missing.isEmpty()) return
+        looking = true
+        val titles = missing.associateWith { title(it) }
+        Thread {
+            for (rom in missing) {
+                if (isDestroyed) break
+                val found = runCatching { GameInfo.fetch(applicationContext, rom, titles.getValue(rom)) }.getOrNull() ?: break
+                if (found) runOnUiThread { if (!isDestroyed) refresh() }
+            }
+            looking = false
+        }.start()
+    }
+
+    private fun lookUp(rom: File, search: String?) {
+        toast("Looking it up")
+        val name = title(rom)
+        Thread {
+            val result = runCatching { GameInfo.fetch(applicationContext, rom, name, search) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                when (result.getOrNull()) {
+                    true -> { refresh(); details(rom) }
+                    false -> toast("No match. Try the original game's exact name.")
+                    else -> toast("Could not connect")
+                }
+            }
+        }.start()
+    }
+
+    private fun details(rom: File) {
+        val info = GameInfo.get(this, rom.name)
+        val text = buildString {
+            if (info == null) append("No details yet. Search online, or type the original game's name.\\n\\n")
+            else {
+                append(info.name).append("\\n\\n")
+                listOf("Developer" to info.developer, "Genre" to info.genre, "Released" to info.year).forEach { (k, v) ->
+                    append(k).append(": ").append(v.ifEmpty { "Unknown" }).append('\\n')
+                }
+                append('\\n').append(if (info.about.isEmpty()) "No description found." else info.about + "\\n\\nDescription: Wikipedia, CC BY-SA")
+                append("\\n\\n")
+            }
+            append("Played: ").append(PlayLog.length(library.getLong("time.${rom.name}", 0)))
+            append("\\nFile: %.1f MB".format(rom.length() / 1048576f))
+        }
+        AlertDialog.Builder(this).setTitle(title(rom)).setMessage(text)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Search online") { _, _ -> lookUp(rom, null) }
+            .setNegativeButton("Search by name") { _, _ ->
+                val input = EditText(this).apply { setText(title(rom)) }
+                AlertDialog.Builder(this).setTitle("Game name").setView(input)
+                    .setPositiveButton("Search") { _, _ -> lookUp(rom, input.text.toString().trim()) }
+                    .setNegativeButton("Cancel", null).show()
+            }
+            .show()
+    }
+
+    private fun statsPage() {
+        list = null
+        trophiesOpen.isEnabled = true
+        content.removeAllViews()
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(label("Statistics", 20f, LIGHT), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label("Back", 14f, ACCENT).apply {
+            background = pill(CARD)
+            setPadding(dp(18), dp(9), dp(18), dp(9))
+            tap { show(0) }
+        })
+        content.addView(top)
+        val body = column()
+        fun box(name: String) = column().apply {
+            background = pill(CARD, 20)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            addView(label(name, 15f, LIGHT).apply { setPadding(0, 0, 0, dp(8)) })
+            body.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
+        fun bar(target: LinearLayout, name: String, seconds: Long, most: Long) {
+            val line = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            line.addView(label(name, 12f, MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
+                LinearLayout.LayoutParams(dp(96), -2))
+            line.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000
+                progress = if (most > 0) (seconds * 1000 / most).toInt() else 0
+                progressTintList = ColorStateList.valueOf(ACCENT)
+            }, LinearLayout.LayoutParams(0, dp(10), 1f))
+            line.addView(label(PlayLog.length(seconds), 12f, LIGHT).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(dp(64), -2))
+            target.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        fun nameOf(file: String) = library.getString("title.$file", null) ?: file.substringBeforeLast('.')
+        val times = library.all.filterKeys { it.startsWith("time.") }
+            .map { it.key.removePrefix("time.") to ((it.value as? Long) ?: 0L) }.filter { it.second > 0 }
+        val total = box("Total played")
+        total.addView(label(PlayLog.length(times.sumOf { it.second }), 30f, ACCENT))
+        total.addView(label("${times.size} games played", 12f, MUTED))
+        val most = box("Most played")
+        val top5 = times.sortedByDescending { it.second }.take(5)
+        if (top5.isEmpty()) most.addView(label("Nothing yet", 12f, MUTED))
+        top5.forEach { bar(most, nameOf(it.first), it.second, top5[0].second) }
+        val daily = box("Last 7 days")
+        val week = PlayLog.days(this, 7)
+        week.forEach { bar(daily, SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(it.first)), it.second, week.maxOf { d -> d.second }) }
+        val weekly = box("Last 4 weeks")
+        val weeks = PlayLog.days(this, 28).chunked(7).map { it.first().first to it.sumOf { d -> d.second } }
+        weeks.forEach { bar(weekly, "From " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(it.first)), it.second, weeks.maxOf { w -> w.second }) }
+        val history = box("Launch history")
+        val launches = PlayLog.history(this).take(30)
+        if (launches.isEmpty()) history.addView(label("Games you start from now on appear here", 12f, MUTED))
+        launches.forEach { (time, file) ->
+            history.addView(label(nameOf(file), 13f, LIGHT))
+            history.addView(label(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time)), 11f, MUTED)
+                .apply { setPadding(0, 0, 0, dp(8)) })
+        }
+        content.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(body) },
+            LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
+        content.enter()
     }
 
     // Only the shown title changes, so saves stay linked to the file
@@ -720,5 +870,6 @@ class MainActivity : ComponentActivity() {
             }
         }.onFailure { Toast.makeText(this, "Pick a .gba file or a .zip containing one", Toast.LENGTH_LONG).show() }
         refresh()
+        fetchMissing()
     }
 }

@@ -19,7 +19,7 @@ object Archives {
     // "backup" holds a folder permission that only makes sense on this install
     private fun preferenceNames(context: Context) = File(context.applicationInfo.dataDir, "shared_prefs").listFiles()
         .orEmpty().map { it.name.removeSuffix(".xml") }
-        .filter { it.substringBefore('.') in listOf("settings", "cheats", "library", "layout", "savekeys", "gamepad") }
+        .filter { it.substringBefore('.') in listOf("settings", "cheats", "library", "layout", "savekeys", "gamepad", "stats", "meta") }
     private const val PREFS_ENTRY = "lumiere-preferences.json"
 
     fun isArchive(file: File) = file.extension.lowercase() in listOf("zip", "7z", "rar")
