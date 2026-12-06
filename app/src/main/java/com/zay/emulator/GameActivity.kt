@@ -94,6 +94,11 @@ class GameActivity : ComponentActivity() {
             Trophies.count(this, "sessions")
             PlayLog.launched(this, name)
         }
+        // A reset that was interrupted (the app was closed before it finished) is completed first
+        if (getSharedPreferences("wipe", MODE_PRIVATE).getBoolean(name, false)) {
+            eraseProgress()
+            getSharedPreferences("wipe", MODE_PRIVATE).edit().remove(name).apply()
+        }
         Profile.game = name
         loadTheme()
         applyOrientation()
@@ -536,16 +541,35 @@ class GameActivity : ComponentActivity() {
 
     private var wiping = false
 
+    /** Removes every file that holds this game's progress, including the ones the emulator core keeps itself. */
+    private fun eraseProgress() {
+        runCatching { SaveFiles.clear(filesDir, name) }
+        (listOf("srm", "quick", "auto") + (1..6).map { slot(it).name.removePrefix("$name.") }).forEach { file(it).delete() }
+        val base = name.substringBeforeLast('.')
+        // The DS cores write their own save next to the game name (.sav, .dsv), which would bring the old progress back
+        filesDir.walkTopDown().maxDepth(2).filter {
+            it.isFile && it.extension.lowercase() in listOf("sav", "dsv", "srm", "sa1", "fla") &&
+                (it.nameWithoutExtension == base || it.nameWithoutExtension == name)
+        }.forEach { it.delete() }
+    }
+
     /** Starts the game from nothing: save data, quick save, auto save and all slots are removed (the save is backed up first). */
     fun wipeGame() {
         wiping = true
         timer.removeCallbacks(tick)
-        runCatching { SaveFiles.clear(filesDir, name) }
-        (listOf("srm", "quick", "auto") + (1..6).map { slot(it).name.removePrefix("$name.") }).forEach { file(it).delete() }
+        getSharedPreferences("wipe", MODE_PRIVATE).edit().putBoolean(name, true).apply()
         history.clear()
-        val again = Intent(intent)
+        // Erasing and relaunching happen in onDestroy, after the core has stopped and can no longer rewrite its save
         finish()
-        startActivity(again)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (wiping) {
+            eraseProgress()
+            getSharedPreferences("wipe", MODE_PRIVATE).edit().remove(name).apply()
+            startActivity(Intent(intent))
+        }
     }
 
     fun restart() {
