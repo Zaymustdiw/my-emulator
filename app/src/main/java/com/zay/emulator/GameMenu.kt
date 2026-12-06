@@ -244,6 +244,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     }
 
     private fun savesTab() {
+        wide("Use my own .sav file…") { activity.pickSave() }
         heading("Tap a slot to load it, or use Save to write it")
         val entries = listOf("Quick save" to activity.file("quick"), "Auto save" to activity.file("auto")) +
             (1..6).map { "Slot $it" to activity.slot(it) }

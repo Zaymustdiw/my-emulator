@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import com.swordfish.libretrodroid.GLRetroView
 import com.swordfish.libretrodroid.GLRetroViewData
 import com.swordfish.libretrodroid.ShaderConfig
@@ -540,6 +541,42 @@ class GameActivity : ComponentActivity() {
     }
 
     private var wiping = false
+    private var incoming: ByteArray? = null
+
+    private val savePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Thread {
+            val result = runCatching {
+                val label = uri.lastPathSegment?.substringAfterLast('/') ?: "save.sav"
+                contentResolver.openInputStream(uri)!!.use { SaveFiles.read(label, it) }
+            }
+            runOnUiThread {
+                result.onSuccess { (label, bytes) -> confirmImport(label, SaveFiles.raw(bytes)) }
+                    .onFailure { Toast.makeText(this, "Failed: ${it.message ?: it.javaClass.simpleName}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    /** Lets the player pick their own .sav (or a .zip holding one) to replace this game's save. */
+    fun pickSave() = savePicker.launch(arrayOf("*/*"))
+
+    private fun confirmImport(label: String, data: ByteArray) {
+        if (data.isEmpty()) return Toast.makeText(this, "The file is empty", Toast.LENGTH_LONG).show()
+        val note = SaveFiles.sizeNote(data.size, ds)
+        val message = buildString {
+            append("Overwrite the current game with your save?\n\nFile: $label (${data.size / 1024} KB)\n\n")
+            append("The current save, quick save, auto save and all slots are replaced, and the game restarts from the new save. ")
+            append("The old save is backed up in Files > Saves.\n\nUse a save made for the same game and version.")
+            note?.let { append("\n\n").append(it) }
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Overwrite with this save?").setMessage(message)
+            .setPositiveButton(if (note != null) "Use anyway" else "Overwrite") { _, _ ->
+                incoming = data
+                wipeGame()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
     /** Removes every file that holds this game's progress, including the ones the emulator core keeps itself. */
     private fun eraseProgress() {
@@ -567,6 +604,11 @@ class GameActivity : ComponentActivity() {
         super.onDestroy()
         if (wiping) {
             eraseProgress()
+            incoming?.let { data ->
+                runCatching { SaveFiles.apply(filesDir, name, data) }
+                // The DS cores read the save from a file next to the game, so they get a copy there as well
+                if (ds) runCatching { File(filesDir, name.substringBeforeLast('.') + ".sav").writeBytes(data) }
+            }
             getSharedPreferences("wipe", MODE_PRIVATE).edit().remove(name).apply()
             startActivity(Intent(intent))
         }
