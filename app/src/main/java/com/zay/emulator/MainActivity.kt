@@ -639,7 +639,14 @@ class MainActivity : ComponentActivity() {
     private fun settingsPage() {
         val view = SettingsView(this) { key ->
             if (key == "theme") prefs().edit().putString("accent", "Theme").apply()
-            if (key == "reset" || SECTIONS.first { it.first == "Appearance" }.second.any { it.key == key } || key.startsWith("glow")) recreate()
+            if (key == "reset" || SECTIONS.first { it.first == "Appearance" }.second.any { it.key == key } || key.startsWith("glow")) {
+                loadTheme()
+                window.statusBarColor = BG
+                window.navigationBarColor = BG
+                window.decorView.setBackgroundColor(BG)
+                build()
+                show(tab)
+            }
         }
         val layouts = getSharedPreferences("layout", MODE_PRIVATE)
         val studio = column().apply {

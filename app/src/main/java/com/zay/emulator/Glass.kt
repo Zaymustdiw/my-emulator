@@ -81,13 +81,14 @@ class GlassDrawable(private val radius: Float, private val tint: Int = Color.WHI
 /** Dark backdrop with two soft colour glows, so the glass has something to show. */
 class AuroraDrawable(private val base: Int, private val glow: Int) : Drawable() {
     var drift = 0f
-        set(value) { field = value; invalidateSelf() }
+        set(value) { field = value; moving = true; invalidateSelf() }
+    private var moving = false
     private val paint = Paint()
-    override fun draw(canvas: Canvas) {
+    private val scaled = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var cache: Bitmap? = null
+
+    private fun paintBackdrop(canvas: Canvas, w: Float, h: Float) {
         canvas.drawColor(base)
-        val w = bounds.width().toFloat()
-        val h = bounds.height().toFloat()
-        if (w <= 0 || h <= 0) return
         fun tint(c: Int, alpha: Int) = Color.argb(alpha, Color.red(c), Color.green(c), Color.blue(c))
         fun pool(x: Float, y: Float, radius: Float, c: Int, alpha: Int) {
             paint.shader = RadialGradient(x, y, radius, tint(c, alpha), Color.TRANSPARENT, Shader.TileMode.CLAMP)
@@ -110,6 +111,23 @@ class AuroraDrawable(private val base: Int, private val glow: Int) : Drawable() 
             }
         }
         paint.shader = null
+    }
+
+    override fun onBoundsChange(b: Rect) { cache = null }
+
+    override fun draw(canvas: Canvas) {
+        val w = bounds.width()
+        val h = bounds.height()
+        if (w <= 0 || h <= 0) return
+        if (moving) return paintBackdrop(canvas, w.toFloat(), h.toFloat())
+        // Still backdrops are soft, so a quarter-size copy looks the same and costs almost nothing to redraw
+        val picture = cache ?: Bitmap.createBitmap(maxOf(1, w / 4), maxOf(1, h / 4), Bitmap.Config.ARGB_8888).also {
+            val c = Canvas(it)
+            c.scale(it.width / w.toFloat(), it.height / h.toFloat())
+            paintBackdrop(c, w.toFloat(), h.toFloat())
+            cache = it
+        }
+        canvas.drawBitmap(picture, null, bounds, scaled)
     }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(filter: ColorFilter?) {}
@@ -214,7 +232,7 @@ class HoverLight(private val density: Float) : Drawable() {
         amount = (amount + if (held) step / 120f else -step / 380f).coerceIn(0f, 1f)
         if (amount <= 0f) { trail.clear(); return }
         trail.addLast(PointF(x, y))
-        while (trail.size > if (GLOW_TRAIL) 10 else 1) trail.removeFirst()
+        while (trail.size > if (GLOW_TRAIL) 5 else 1) trail.removeFirst()
         val color = when (GLOW) {
             "Rainbow" -> Color.HSVToColor(floatArrayOf((now / 12L % 360L).toFloat(), 0.6f, 1f))
             "White" -> Color.WHITE

@@ -384,7 +384,11 @@ class GameActivity : ComponentActivity() {
             place(bars, w, barHeight, gameHeight, top)
             place(pad, w, h - gameHeight - barHeight, gameHeight + barHeight, top)
         } else if (wide) {
-            place(game, w, h, 0, top)
+            // A smaller picture leaves the controls beside it instead of on top of it
+            val size = (setting("landSize").dropLast(1).toInt() / 100f).coerceIn(0.4f, 1f)
+            val gw = (w * size).toInt()
+            val gh = (h * size).toInt()
+            place(game, gw, gh, (h - gh) / 2, top)
             place(pad, w, h, 0, top)
             place(bars, minOf(dp(380), w), -2, 0, top)
         } else {

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent.*
 import android.view.MotionEvent
@@ -35,7 +36,60 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
     }
     private val saved = context.getSharedPreferences(Profile.name(context, "layout"), Context.MODE_PRIVATE)
     private var turboDown = false
-    private val disk = context.setting("dpadStyle") == "Disk"
+    private val style = context.setting("dpadStyle")
+    private val joystick = style == "Joystick"
+    private val disk = style == "Disk" || joystick
+    private val autoHide = context.on("autoHide")
+    private var homeX = 0f
+    private var homeY = 0f
+    private var floatId = -1
+    private var lastUse = SystemClock.uptimeMillis()
+    private var dpadShow = 1f
+    private var lastFrame = 0L
+    private val idleCheck = Runnable { invalidate() }
+    private val dpadKeys = setOf(KEYCODE_DPAD_UP, KEYCODE_DPAD_DOWN, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_RIGHT)
+
+    init { touchedDpad() }
+
+    /** Restarts the 3 second countdown after which the direction pad fades out. */
+    private fun touchedDpad() {
+        lastUse = SystemClock.uptimeMillis()
+        removeCallbacks(idleCheck)
+        postDelayed(idleCheck, 3050)
+        invalidate()
+    }
+
+    // The joystick appears under the thumb anywhere in this strip of the screen
+    private fun inZone(x: Float) = if (mirror) x > width * 0.68f else x < width * 0.32f
+
+    private fun onButton(x: Float, y: Float): Boolean {
+        val slack = 0.25f * u
+        return buttons.any { x >= it.box.left - slack && x <= it.box.right + slack && y >= it.box.top - slack && y <= it.box.bottom + slack }
+    }
+
+    private fun floatTouch(event: MotionEvent) {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+            val i = event.actionIndex
+            val x = event.getX(i)
+            val y = event.getY(i)
+            if (floatId < 0 && inZone(x) && !onButton(x, y)) {
+                floatId = event.getPointerId(i)
+                val reach = 2.5f * u * scale
+                padX = x.coerceIn(reach, width - reach)
+                padY = y.coerceIn(reach, height - reach)
+                touchedDpad()
+            }
+        }
+        val lifted = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
+            (action == MotionEvent.ACTION_POINTER_UP && event.getPointerId(event.actionIndex) == floatId)
+        if (floatId >= 0 && lifted) {
+            floatId = -1
+            padX = homeX
+            padY = homeY
+            touchedDpad()
+        }
+    }
     private val finish = context.setting("finish")
     private val combos = listOf(context.setting("combo1"), context.setting("combo2"))
     private var sent = setOf<Int>()
@@ -145,6 +199,8 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
         padY = top + 4.2f * u
         padX += saved.getFloat(place("dpad.x"), 0f) * w
         padY += saved.getFloat(place("dpad.y"), 0f) * h
+        homeX = padX
+        homeY = padY
         buttons = listOfNotNull(
             at("L", KEYCODE_BUTTON_L1, 1.6f, 0.9f, 2.6f, 1.1f).takeIf { shoulders },
             at("R", KEYCODE_BUTTON_R1, 8.4f, 0.9f, 2.6f, 1.1f).takeIf { shoulders },
@@ -171,6 +227,16 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
         val cross = Path().apply { addRoundRect(padX - len, padY - arm, padX + len, padY + arm, corner, corner, Path.Direction.CW) }
         cross.op(Path().apply { addRoundRect(padX - arm, padY - len, padX + arm, padY + len, corner, corner, Path.Direction.CW) },
             Path.Op.UNION)
+        // The direction pad fades out when nobody has used it for 3 seconds. The other buttons never do.
+        val now = SystemClock.uptimeMillis()
+        val idle = autoHide && !editing && floatId < 0 && now - lastUse >= 3000 && pressed.none { it in dpadKeys }
+        val step = if (lastFrame == 0L) 16L else (now - lastFrame).coerceIn(1L, 50L)
+        lastFrame = now
+        dpadShow = (dpadShow + if (idle) -step / 350f else step / 120f).coerceIn(0f, 1f)
+        if (idle && dpadShow > 0f || !idle && dpadShow < 1f) postInvalidateOnAnimation() else lastFrame = 0L
+        val reach = 3.2f * u * scale
+        val layer = if (dpadShow > 0f) canvas.saveLayerAlpha(padX - reach, padY - reach, padX + reach, padY + reach, (255 * dpadShow).toInt()) else -1
+        if (dpadShow > 0f) {
         if (disk) {
             val r = len
             surface(canvas, RectF(padX - r, padY - r, padX + r, padY + r), r, tint, strengthValue, false)
@@ -195,6 +261,8 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
                 lineTo(x - dx * t + dy * t, y - dy * t - dx * t)
                 close()
             }, paint)
+        }
+        canvas.restoreToCount(layer)
         }
         buttons.forEach {
             val amount = level(it.id, it.key in pressed)
@@ -236,6 +304,7 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (editing) return drag(event)
+        if (joystick) floatTouch(event)
         val action = event.actionMasked
         val now = mutableSetOf<Int>()
         stickX = 0f
@@ -265,8 +334,8 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
 
     private fun onControl(x: Float, y: Float): Boolean {
         if (hypot(x - padX, y - padY) < 2.5f * u * scale) return true
-        val slack = 0.25f * u
-        return buttons.any { x >= it.box.left - slack && x <= it.box.right + slack && y >= it.box.top - slack && y <= it.box.bottom + slack }
+        if (joystick && inZone(x)) return true
+        return onButton(x, y)
     }
 
     /** One finger that started away from every control acts as the stylus. */
@@ -307,7 +376,7 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
                 val cy = button?.box?.centerY() ?: padY
                 val mx = (cx + dx).coerceIn(0f, width.toFloat()) - cx
                 val my = (cy + dy).coerceIn(0f, height.toFloat()) - cy
-                if (button != null) button.box.offset(mx, my) else { padX += mx; padY += my }
+                if (button != null) button.box.offset(mx, my) else { padX += mx; padY += my; homeX = padX; homeY = padY }
                 saved.edit()
                     .putFloat(place("$id.x"), saved.getFloat(place("$id.x"), 0f) + mx / width)
                     .putFloat(place("$id.y"), saved.getFloat(place("$id.y"), 0f) + my / height)
@@ -323,6 +392,7 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
     fun release() = update(emptySet())
 
     private fun update(now: Set<Int>) {
+        if (now.any { it in dpadKeys } || pressed.any { it in dpadKeys }) touchedDpad()
         // Compare real keys so a combo and a single button can be held together
         val real = now.filter { it > 0 }.flatMap { expand(it) }.toSet()
         (sent - real).forEach { send(ACTION_UP, it) }

@@ -226,6 +226,13 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
                 activity.applyScreens()
             })
         }
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            heading("Screen size (landscape)")
+            add(context.choiceRow(listOf("50%", "60%", "70%", "80%", "90%", "100%"), context.setting("landSize")) {
+                context.prefs().edit().putString("landSize", it).apply()
+                activity.settingChanged("landSize")
+            })
+        }
         heading("Screen size (portrait)")
         add(context.choiceRow(listOf("70%", "85%", "100%", "115%", "130%", "150%"), context.setting("screenScale")) {
             context.prefs().edit().putString("screenScale", it).apply()
