@@ -99,6 +99,16 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("dsThreaded", "Threaded rendering", ON_OFF, note = "melonDS only. Faster on multi-core phones"),
         Opt("dsJit", "Fast CPU mode", ON_OFF, note = "melonDS only. Turn off if a game crashes"),
     ),
+    "PSP" to listOf(
+        Opt("pspStick", "Left control", listOf("Analog stick", "D-pad"), note = "Which one the left pad acts as. A small button on the controls switches it while you play"),
+        Opt("pspResolution", "Rendering resolution", listOf("1x", "2x", "3x", "4x"), "1x", note = "Sharper picture, but needs a strong phone. Applies the next time the game starts"),
+        Opt("pspCpu", "CPU mode", listOf("JIT", "IR JIT", "Interpreter"), note = "JIT is fastest. Try IR JIT if a game crashes. Applies the next time the game starts"),
+        Opt("pspFrameskip", "Frame skip", listOf("0", "1", "2", "3"), note = "Higher helps slow phones"),
+        Opt("pspAutoSkip", "Automatic frame skip", OFF_ON, note = "Skips frames only when the game falls behind"),
+        Opt("pspSkipEffects", "Skip buffer effects", OFF_ON, note = "Faster, but some games may draw nothing"),
+        Opt("pspTexture", "Texture filtering", listOf("Auto", "Nearest", "Linear"), note = "Smooth or blocky textures"),
+        Opt("pspConfirm", "Confirm button", listOf("Cross", "Circle"), note = "Which button says yes in menus"),
+    ),
     "Appearance" to listOf(
         Opt("theme", "App theme", THEMES.keys.toList(), note = "Background, cards and colours"),
         Opt("accent", "Accent colour", listOf("Theme") + ACCENTS.keys, note = "Theme keeps the matching colour"),

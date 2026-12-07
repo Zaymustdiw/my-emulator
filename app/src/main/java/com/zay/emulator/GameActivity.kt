@@ -55,22 +55,25 @@ class GameActivity : ComponentActivity() {
     val rewindCount get() = history.size
     val cheats by lazy { CheatStore(this, name) }
     /** DS states are big, so DS only rewinds when asked for it separately. */
-    fun rewindEnabled() = on("rewind") && (!ds || on("dsRewind"))
+    fun rewindEnabled() = on("rewind") && !psp && (!ds || on("dsRewind"))
     val ds by lazy { Games.isDs(name) }
+    val psp by lazy { Games.isPsp(name) }
     private var lastWide: Boolean? = null
     private var touching = false
 
     /** The DS core is picked by the setting, falling back to whichever one is installed. */
     private fun corePath(): String? {
         val dir = applicationInfo.nativeLibraryDir
+        if (psp) return "$dir/libppsspp.so".takeIf { File(it).exists() }
         if (!ds) return "$dir/libmgba.so"
         val order = if (setting("dsCore") == "DeSmuME") listOf("libdesmume.so", "libmelonds.so") else listOf("libmelonds.so", "libdesmume.so")
         return order.map { "$dir/$it" }.firstOrNull { File(it).exists() }
     }
     private val desmume get() = corePath()?.endsWith("libdesmume.so") == true
 
-    private fun newPad() = GamePad(this, ds) { action, key -> game.sendKeyEvent(action, key) }.also {
+    private fun newPad() = GamePad(this, ds, psp) { action, key -> game.sendKeyEvent(action, key) }.also {
         if (ds) it.touchThrough = ::screenTouch
+        if (psp) it.analog = { x, y -> game.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_LEFT, x, y) }
     }
 
     /** Moves a touch from the controls layer onto the game picture, where the DS bottom screen is. */
@@ -107,7 +110,12 @@ class GameActivity : ComponentActivity() {
 
         val core = corePath()
         if (core == null) {
-            Toast.makeText(this, "This build has no DS core", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (psp) "This build has no PSP core" else "This build has no DS core", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        if (psp && !PspAssets.ensure(this)) {
+            Toast.makeText(this, "The PSP support files are missing from this build", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -375,7 +383,24 @@ class GameActivity : ComponentActivity() {
         arrange(root.width, root.height, bars)
     }
 
+    private fun pspVariables(): Array<Variable> {
+        val size = mapOf("1x" to "480x272", "2x" to "960x544", "3x" to "1440x816", "4x" to "1920x1088")
+        return arrayOf(
+            // The app draws with OpenGL ES, so the core must too
+            Variable("ppsspp_backend", "opengl"),
+            Variable("ppsspp_internal_resolution", size[setting("pspResolution")] ?: "480x272"),
+            Variable("ppsspp_cpu_core", setting("pspCpu")),
+            Variable("ppsspp_frameskip", setting("pspFrameskip").let { if (it == "0") "disabled" else it }),
+            Variable("ppsspp_auto_frameskip", if (on("pspAutoSkip")) "enabled" else "disabled"),
+            Variable("ppsspp_skip_buffer_effects", if (on("pspSkipEffects")) "enabled" else "disabled"),
+            Variable("ppsspp_texture_filtering", setting("pspTexture")),
+            Variable("ppsspp_button_preference", setting("pspConfirm")),
+            Variable("ppsspp_fast_memory", "enabled"),
+        )
+    }
+
     private fun coreVariables(wide: Boolean = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE): Array<Variable> {
+        if (psp) return pspVariables()
         if (!ds) return gbaVariables()
         val mode = setting("dsSpeed")
         val fast = mode != "Balanced"
@@ -424,11 +449,11 @@ class GameActivity : ComponentActivity() {
         // The core lays its two screens out again when the phone is turned
         if (ds && lastWide != null && lastWide != wide) game.updateVariables(*coreVariables(wide))
         lastWide = wide
-        if (!wide && ds) {
+        if (!wide && (ds || psp)) {
             val barHeight = dp(56)
             val share = setting("screenScale").dropLast(1).toInt() / 100f
-            // The picture is only as tall as the chosen layout needs
-            val gameHeight = minOf((w * screenShape(false)).toInt(), ((h - barHeight) * 0.62f * share.coerceIn(0.7f, 1.15f)).toInt())
+            // The picture is only as tall as the chosen layout needs (a PSP picture is 480 x 272)
+            val gameHeight = minOf((w * (if (psp) 272f / 480f else screenShape(false))).toInt(), ((h - barHeight) * 0.62f * share.coerceIn(0.7f, 1.15f)).toInt())
             place(game, w, gameHeight, 0, top)
             place(bars, w, barHeight, gameHeight, top)
             place(pad, w, h - gameHeight - barHeight, gameHeight + barHeight, top)

@@ -18,11 +18,19 @@ import kotlin.math.min
 
 /** Draws the virtual controller and handles multi-touch, sliding and diagonals. */
 @SuppressLint("ViewConstructor")
-class GamePad(context: Context, private val ds: Boolean = false, private val send: (action: Int, key: Int) -> Unit) : View(context) {
+class GamePad(context: Context, private val ds: Boolean = false, private val psp: Boolean = false,
+              private val send: (action: Int, key: Int) -> Unit) : View(context) {
+    /** Reports the PSP analog stick, each axis from -1 to 1. */
+    var analog: ((Float, Float) -> Unit)? = null
+    private var stickMode = psp && context.setting("pspStick") == "Analog stick"
+    private var lastAx = 0f
+    private var lastAy = 0f
+    private val diamond = ds || psp
     /** Touches that land on no control are passed on, so the DS touch screen works under the controls. */
     var touchThrough: ((MotionEvent) -> Unit)? = null
     private var screenId = -1
     private class Btn(val label: String, val key: Int, val box: RectF, val id: String)
+    private val faces = mapOf("A" to "\u25CB", "B" to "\u2715", "X" to "\u25B3", "Y" to "\u25A1")
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var buttons = listOf<Btn>()
@@ -38,7 +46,7 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
     private var turboDown = false
     private val style = context.setting("dpadStyle")
     private val joystick = style == "Joystick"
-    private val disk = style == "Disk" || joystick
+    private val disk get() = style == "Disk" || joystick || stickMode
     private val autoHide = context.on("autoHide")
     private var homeX = 0f
     private var homeY = 0f
@@ -193,7 +201,7 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
             val box = RectF(px - bw * scale * u / 2, cy - bh * scale * u / 2,
                 px + bw * scale * u / 2, cy + bh * scale * u / 2)
             box.offset(saved.getFloat(place("$id.x"), 0f) * w, saved.getFloat(place("$id.y"), 0f) * h)
-            return Btn(label, key, box, id)
+            return Btn(if (psp) faces[label] ?: label else label, key, box, id)
         }
         padX = if (mirror) w - (left + 2.4f * u) else left + 2.4f * u
         padY = top + 4.2f * u
@@ -205,12 +213,13 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
             at("L", KEYCODE_BUTTON_L1, 1.6f, 0.9f, 2.6f, 1.1f).takeIf { shoulders },
             at("R", KEYCODE_BUTTON_R1, 8.4f, 0.9f, 2.6f, 1.1f).takeIf { shoulders },
             // The DS has four face buttons in a diamond
-            at(if (swap) "A" else "B", if (swap) KEYCODE_BUTTON_A else KEYCODE_BUTTON_B, if (ds) 7.6f else 6.5f, if (ds) 5.6f else 4.9f, if (ds) 1.6f else 1.8f, if (ds) 1.6f else 1.8f),
-            at(if (swap) "B" else "A", if (swap) KEYCODE_BUTTON_B else KEYCODE_BUTTON_A, if (ds) 9.0f else 8.7f, if (ds) 4.3f else 3.7f, if (ds) 1.6f else 1.8f, if (ds) 1.6f else 1.8f),
-            at("X", KEYCODE_BUTTON_X, 7.6f, 3.0f, 1.6f, 1.6f).takeIf { ds },
-            at("Y", KEYCODE_BUTTON_Y, 6.2f, 4.3f, 1.6f, 1.6f).takeIf { ds },
+            at(if (swap) "A" else "B", if (swap) KEYCODE_BUTTON_A else KEYCODE_BUTTON_B, if (diamond) 7.6f else 6.5f, if (diamond) 5.6f else 4.9f, if (diamond) 1.6f else 1.8f, if (diamond) 1.6f else 1.8f),
+            at(if (swap) "B" else "A", if (swap) KEYCODE_BUTTON_B else KEYCODE_BUTTON_A, if (diamond) 9.0f else 8.7f, if (diamond) 4.3f else 3.7f, if (diamond) 1.6f else 1.8f, if (diamond) 1.6f else 1.8f),
+            at("X", KEYCODE_BUTTON_X, 7.6f, 3.0f, 1.6f, 1.6f).takeIf { diamond },
+            at("Y", KEYCODE_BUTTON_Y, 6.2f, 4.3f, 1.6f, 1.6f).takeIf { diamond },
             at("TA", -KEYCODE_BUTTON_A, 8.8f, 5.9f, 1.2f, 1.2f).takeIf { turbo && !ds },
             at("TB", -KEYCODE_BUTTON_B, 6.4f, 3.0f, 1.2f, 1.2f).takeIf { turbo && !ds },
+            at(if (stickMode) "ANALOG" else "D-PAD", MODE, 5.0f, 6.3f, 1.9f, 0.8f, "mode").takeIf { psp },
             at("C1", COMBO, 5.0f, 1.0f, 1.5f, 1.0f).takeIf { combos[0] != "Off" },
             at("C2", COMBO + 1, 5.0f, 2.3f, 1.5f, 1.0f).takeIf { combos[1] != "Off" },
             at("SELECT", KEYCODE_BUTTON_SELECT, 3.7f, 7.7f, 2.1f, 0.9f),
@@ -287,6 +296,7 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
         val dy = y - padY
         if (hypot(dx, dy) < 2.5f * u * scale) {
             val keys = mutableListOf<Int>()
+            if (stickMode) return keys
             if (hypot(dx, dy) < dead * u) return keys
             // The 0.4 ratio leaves a wide enough zone for diagonals
             if (abs(dx) > abs(dy) * 0.4f) keys.add(if (dx > 0) KEYCODE_DPAD_RIGHT else KEYCODE_DPAD_LEFT)
@@ -321,6 +331,7 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
                 }
             }
         }
+        if (stickMode) reportStick()
         if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) {
             for (i in 0 until event.pointerCount) {
                 if (action == MotionEvent.ACTION_POINTER_UP && i == event.actionIndex) continue
@@ -389,12 +400,33 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
         return true
     }
 
-    fun release() = update(emptySet())
+    private fun reportStick() {
+        val range = 1.1f * u * scale
+        val x = if (range > 0f) (stickX / range).coerceIn(-1f, 1f) else 0f
+        val y = if (range > 0f) (stickY / range).coerceIn(-1f, 1f) else 0f
+        if (x != lastAx || y != lastAy) { lastAx = x; lastAy = y; analog?.invoke(x, y) }
+    }
+
+    private fun switchStick() {
+        stickMode = !stickMode
+        stickX = 0f
+        stickY = 0f
+        reportStick()
+        onSizeChanged(width, height, width, height)
+    }
+
+    fun release() {
+        stickX = 0f
+        stickY = 0f
+        if (stickMode) reportStick()
+        update(emptySet())
+    }
 
     private fun update(now: Set<Int>) {
         if (now.any { it in dpadKeys } || pressed.any { it in dpadKeys }) touchedDpad()
+        if (MODE in now && MODE !in pressed) switchStick()
         // Compare real keys so a combo and a single button can be held together
-        val real = now.filter { it > 0 }.flatMap { expand(it) }.toSet()
+        val real = now.filter { it in 1 until COMBO }.plus(now.filter { it in COMBO until MODE }).flatMap { expand(it) }.toSet()
         (sent - real).forEach { send(ACTION_UP, it) }
         (real - sent).forEach { send(ACTION_DOWN, it) }
         sent = real
@@ -412,5 +444,6 @@ class GamePad(context: Context, private val ds: Boolean = false, private val sen
 
     private companion object {
         const val COMBO = 1000
+        const val MODE = 2000
     }
 }

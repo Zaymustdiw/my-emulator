@@ -117,6 +117,11 @@ object GameInfo {
      */
     @Synchronized
     fun fetch(context: Context, rom: File, title: String, search: String? = null): Boolean {
+        // PSP discs are too large to check, and their covers are not in the database used here
+        if (Games.isPsp(rom.name)) {
+            if (search == null) prefs(context).edit().putString(rom.name, "{}").apply()
+            return false
+        }
         val names = table(context, rom.name, "no-intro", "name")
         var crc = if (search == null) checksum(rom).takeIf { it in names } else null
         if (crc == null) {

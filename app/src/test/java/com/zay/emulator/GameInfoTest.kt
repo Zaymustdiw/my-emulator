@@ -41,4 +41,14 @@ class GamesTest {
         assertEquals(false, Games.isGame("notes.txt"))
         assertEquals("GBA", Games.system("a.gba"))
     }
+
+    @Test
+    fun recognisesPspDiscs() {
+        assertEquals(true, Games.isGame("Crisis Core.ISO"))
+        assertEquals(true, Games.isPsp("a.cso"))
+        assertEquals(true, Games.isPsp("EBOOT.PBP"))
+        assertEquals(false, Games.isPsp("a.nds"))
+        assertEquals("PSP", Games.system("Game.iso"))
+        assertEquals("DS", Games.system("Game.nds"))
+    }
 }

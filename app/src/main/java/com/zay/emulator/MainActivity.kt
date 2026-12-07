@@ -12,6 +12,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.SystemClock
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.Editable
@@ -866,24 +867,59 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun import(uri: Uri) {
+        var size = 0L
         val name = contentResolver.query(uri, null, null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+            if (it.moveToFirst()) {
+                val column = it.getColumnIndex(OpenableColumns.SIZE)
+                if (column >= 0 && !it.isNull(column)) size = it.getLong(column)
+                it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+            } else null
         } ?: "game.gba"
-        runCatching {
-            contentResolver.openInputStream(uri)!!.use { input ->
-                if (Games.isGame(name)) {
-                    File(roms, File(name).name).outputStream().use { input.copyTo(it) }
-                } else {
-                    require(name.endsWith(".zip", true))
-                    val zip = ZipInputStream(input)
-                    var entry = zip.nextEntry
-                    while (entry != null && !Games.isGame(entry.name)) entry = zip.nextEntry
-                    // File(..).name drops any folder path stored inside the zip
-                    File(roms, File(entry!!.name).name).outputStream().use { zip.copyTo(it) }
+        val dialog = AlertDialog.Builder(this).setTitle("Adding game").setMessage("Starting\u2026").setCancelable(false).show()
+        // Disc images are large, so the copy runs in the background and shows its progress
+        Thread {
+            val result = runCatching {
+                contentResolver.openInputStream(uri)!!.use { input ->
+                    var title = File(name).name
+                    var source: java.io.InputStream = input
+                    if (!Games.isGame(name)) {
+                        require(name.endsWith(".zip", true))
+                        val zip = ZipInputStream(input)
+                        var entry = zip.nextEntry
+                        while (entry != null && !Games.isGame(entry.name)) entry = zip.nextEntry
+                        // File(..).name drops any folder path stored inside the zip
+                        title = File(entry!!.name).name
+                        source = zip
+                    }
+                    val part = File(roms.parentFile, "import.part")
+                    var copied = 0L
+                    var shown = 0L
+                    part.outputStream().use { out ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            val read = source.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            copied += read
+                            val now = SystemClock.uptimeMillis()
+                            if (now - shown > 300) {
+                                shown = now
+                                val text = if (size > 0) "${copied shr 20} of ${size shr 20} MB" else "${copied shr 20} MB"
+                                runOnUiThread { dialog.setMessage("Copying $title\n$text") }
+                            }
+                        }
+                    }
+                    val target = File(roms, title)
+                    target.delete()
+                    check(part.renameTo(target)) { "Could not save the game" }
                 }
             }
-        }.onFailure { Toast.makeText(this, "Pick a .gba or .nds file, or a .zip containing one", Toast.LENGTH_LONG).show() }
-        refresh()
-        fetchMissing()
+            runOnUiThread {
+                dialog.dismiss()
+                result.onFailure { Toast.makeText(this, "Pick a .gba, .nds, .iso, .cso or .pbp file, or a .zip containing one", Toast.LENGTH_LONG).show() }
+                refresh()
+                fetchMissing()
+            }
+        }.start()
     }
 }

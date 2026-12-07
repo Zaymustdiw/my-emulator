@@ -160,7 +160,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     private fun tabs() = LinearLayout(context).apply {
         val icons = listOf("Quick" to R.drawable.ic_quick, "Saves" to R.drawable.ic_save, "Cheats" to R.drawable.ic_cheats,
             "Memory" to R.drawable.ic_memory, "Settings" to R.drawable.ic_settings)
-        icons.filter { !(activity.ds && it.first == "Memory") }.forEach { (title, icon) ->
+        icons.filter { !((activity.ds || activity.psp) && it.first == "Memory") && !(activity.psp && it.first == "Cheats") }.forEach { (title, icon) ->
             val selected = title == tab
             addView(View(context).apply {
                 background = if (selected) context.rounded(ACCENT) else context.pill(CARD, 16)
@@ -178,12 +178,12 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     })
 
     private fun quickTab() {
-        section("Game", listOf(
+        section("Game", listOfNotNull(
             tile("Resume", "") { close() },
             tile("Restart", "") { ask("Restart the game?", "Unsaved progress is lost.", "Restart") { activity.restart(); close() } },
             tile("Reset game", "Erase everything") {
                 ask("Reset this game?", "This permanently removes ALL progress for this game: its save data, quick save, auto save and every save slot. The game starts again from the very beginning.\n\nA backup copy of the save is kept in Files > Saves.", "Erase and reset") { activity.wipeGame() }
-            },
+            }.takeIf { !activity.psp },
             tile("Screenshot", "Save picture") { activity.screenshot() },
             tile("Rewind", if (activity.rewindEnabled()) "${activity.rewindCount}s kept" else "Turn on") {
                 if (activity.rewindEnabled()) { activity.rewind(5); close() }
@@ -244,7 +244,7 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
     }
 
     private fun savesTab() {
-        wide("Use my own .sav file…") { activity.pickSave() }
+        if (!activity.psp) wide("Use my own .sav file…") { activity.pickSave() }
         heading("Tap a slot to load it, or use Save to write it")
         val entries = listOf("Quick save" to activity.file("quick"), "Auto save" to activity.file("auto")) +
             (1..6).map { "Slot $it" to activity.slot(it) }

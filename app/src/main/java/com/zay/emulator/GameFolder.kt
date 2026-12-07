@@ -42,6 +42,8 @@ object GameFolder {
                         continue
                     }
                     if (!Games.isGame(name) && !name.endsWith(".zip", true)) continue
+                    // Disc images over the size of a PSP disc belong to other consoles, so they are not copied in
+                    if (Games.isPsp(name) && it.getLong(3) > 1_900_000_000L) continue
                     val mark = "$child:${it.getLong(3)}"
                     if (mark in seen) continue
                     runCatching {

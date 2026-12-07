@@ -22,8 +22,8 @@ jobs:
         run: |
           for abi in arm64-v8a armeabi-v7a; do
             mkdir -p app/src/main/jniLibs/$abi
-            # mGBA is required. The DS cores are optional, so a missing one only turns DS off
-            for core in mgba melonds desmume; do
+            # mGBA is required. The DS and PSP cores are optional, so a missing one only turns that system off
+            for core in mgba melonds desmume ppsspp; do
               rm -f core.zip core.so
               if curl -fsSL -o core.zip https://buildbot.libretro.com/nightly/android/latest/$abi/${core}_libretro_android.so.zip \
                   && unzip -p core.zip > core.so && [ -s core.so ]; then
@@ -35,6 +35,16 @@ jobs:
               fi
             done
           done
+      - name: Download PSP support files
+        run: |
+          mkdir -p app/src/main/assets
+          if curl -fsSL -o app/src/main/assets/PPSSPP.zip https://buildbot.libretro.com/assets/system/PPSSPP.zip \
+              && unzip -tq app/src/main/assets/PPSSPP.zip; then
+            echo "FOUND PSP assets"
+          else
+            rm -f app/src/main/assets/PPSSPP.zip
+            echo "MISSING PSP assets"
+          fi
       # Retry because the package servers sometimes answer 429
       - run: |
           for i in 1 2 3; do
