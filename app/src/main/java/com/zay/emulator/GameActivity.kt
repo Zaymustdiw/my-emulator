@@ -136,6 +136,12 @@ class GameActivity : ComponentActivity() {
         game = GLRetroView(this, data)
         lifecycle.addObserver(game)
         game.keepScreenOn = on("awake")
+        // The emulator runs on the drawing thread, so give that thread the highest display priority
+        game.queueEvent { runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) } }
+        if (Build.VERSION.SDK_INT >= 33) runCatching {
+            getSystemService(android.app.GameManager::class.java)
+                ?.setGameState(android.app.GameState(false, android.app.GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE))
+        }
         // Keeps the CPU from throttling during long DS sessions (ignored by phones without support)
         if (ds || psp) runCatching { window.setSustainedPerformanceMode(true) }
         // Keeps the picture evenly paced on phones with 90 Hz or adaptive screens
@@ -396,7 +402,7 @@ class GameActivity : ComponentActivity() {
             Variable("ppsspp_internal_resolution", size[setting("pspResolution")] ?: "480x272"),
             Variable("ppsspp_cpu_core", setting("pspCpu")),
             Variable("ppsspp_frameskip", setting("pspFrameskip").let { if (it == "0") "disabled" else it }),
-            Variable("ppsspp_auto_frameskip", if (on("pspAutoSkip") || fastest) "enabled" else "disabled"),
+            Variable("ppsspp_auto_frameskip", if (on("pspAutoSkip") || fast) "enabled" else "disabled"),
             Variable("ppsspp_skip_buffer_effects", if (on("pspSkipEffects") || fastest) "enabled" else "disabled"),
             Variable("ppsspp_texture_filtering", setting("pspTexture")),
             Variable("ppsspp_button_preference", setting("pspConfirm")),
@@ -427,6 +433,8 @@ class GameActivity : ComponentActivity() {
             Variable("desmume_frameskip", skip),
         ) else listOf(
             Variable("melonds_touch_mode", "Touch"),
+            Variable("melonds_opengl_renderer", if (on("dsGpu")) "enabled" else "disabled"),
+            Variable("melonds_audio_interpolation", "None"),
             Variable("melonds_boot_directly", "enabled"),
             Variable("melonds_threaded_renderer", if (on("dsThreaded")) "enabled" else "disabled"),
             Variable("melonds_jit_enable", if (on("dsJit")) "enabled" else "disabled"),
@@ -683,6 +691,10 @@ class GameActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (Build.VERSION.SDK_INT >= 33) runCatching {
+            getSystemService(android.app.GameManager::class.java)
+                ?.setGameState(android.app.GameState(false, android.app.GameState.MODE_NONE))
+        }
         if (wiping) {
             eraseProgress()
             incoming?.let { data ->
