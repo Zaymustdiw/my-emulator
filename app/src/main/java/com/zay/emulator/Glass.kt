@@ -232,7 +232,7 @@ class HoverLight(private val density: Float) : Drawable() {
         amount = (amount + if (held) step / 120f else -step / 380f).coerceIn(0f, 1f)
         if (amount <= 0f) { trail.clear(); return }
         trail.addLast(PointF(x, y))
-        while (trail.size > if (GLOW_TRAIL) 5 else 1) trail.removeFirst()
+        while (trail.size > if (GLOW_TRAIL) TRAIL_LENGTH else 1) trail.removeFirst()
         val color = when (GLOW) {
             "Rainbow" -> Color.HSVToColor(floatArrayOf((now / 12L % 360L).toFloat(), 0.6f, 1f))
             "White" -> Color.WHITE
@@ -240,14 +240,14 @@ class HoverLight(private val density: Float) : Drawable() {
             else -> ACCENT
         }
         // A slow breathing pulse keeps the light alive while the finger rests
-        val radius = 74f * density * GLOW_SIZE * (1f + 0.07f * sin(now / 260.0).toFloat())
+        val radius = 74f * density * GLOW_SIZE * (1f + if (GLOW_PULSE) 0.07f * sin(now / 260.0).toFloat() else 0f)
         trail.forEachIndexed { i, p ->
             val share = (i + 1f) / trail.size
             val head = i == trail.lastIndex
             drawGlow(canvas, paint, p.x, p.y, radius * (0.4f + 0.6f * share), color,
-                amount * if (head) 0.55f else 0.14f * share)
+                amount * GLOW_ALPHA * if (head) 0.55f else 0.14f * share)
         }
-        drawGlow(canvas, paint, x, y, radius * 0.35f, Color.WHITE, amount * 0.25f)
+        drawGlow(canvas, paint, x, y, radius * 0.35f, Color.WHITE, amount * GLOW_ALPHA * 0.25f)
         invalidateSelf()
     }
 

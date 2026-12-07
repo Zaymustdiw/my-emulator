@@ -145,7 +145,7 @@ class GameActivity : ComponentActivity() {
             contentDescription = name
             if (Build.VERSION.SDK_INT >= 26) tooltipText = name
             setOnClickListener { onClick(this) }
-            bar.addView(this, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
+            bar.addView(this, LinearLayout.LayoutParams(0, dp(when (setting("toolbarSize")) { "Small" -> 36; "Large" -> 54; else -> 44 }), 1f).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
         }
         tool(R.drawable.ic_menu, "Menu") { menu() }
         val fast = tool(R.drawable.ic_speed, "Speed") { applySpeed(if (speed == 1) speedOf(setting("ffSpeed")) else 1) }
@@ -286,6 +286,7 @@ class GameActivity : ComponentActivity() {
 
     /** Applies a setting changed from the in-game menu. */
     private fun styleFps() {
+        fpsLabel.background = if (on("fpsBackdrop")) pill(Color.argb(150, 0, 0, 0), 12) else null
         fpsLabel.textSize = when (setting("fpsSize")) { "Small" -> 10f; "Large" -> 17f; else -> 12f }
         (fpsLabel.layoutParams as? FrameLayout.LayoutParams)?.gravity = Gravity.TOP or when (setting("fpsPosition")) {
             "Top centre" -> Gravity.CENTER_HORIZONTAL; "Top right" -> Gravity.END; else -> Gravity.START
@@ -297,6 +298,16 @@ class GameActivity : ComponentActivity() {
         val level = setting("brightness").removeSuffix("%").toIntOrNull()
         window.attributes = window.attributes.apply {
             screenBrightness = if (level == null) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else level / 100f
+        }
+    }
+
+    override fun finish() {
+        super.finish()
+        @Suppress("DEPRECATION")
+        when (setting("launchAnim")) {
+            "Slide" -> overridePendingTransition(android.R.anim.slide_in_left, android.R.anim.slide_out_right)
+            "None" -> overridePendingTransition(0, 0)
+            else -> overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }
     }
 

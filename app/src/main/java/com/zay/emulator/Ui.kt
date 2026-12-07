@@ -16,6 +16,15 @@ var BG = Color.parseColor("#08131A")
 var CARD = Color.parseColor("#12242D")
 var ACCENT = Color.parseColor("#5EE6D0")
 var ANIMATE = true
+var PRESS_SCALE = 1.02f
+var BOUNCE = 3f
+var SPEED = 1f
+var PRESS_LIGHT = true
+var MENU_HAPTICS = false
+var ENTRANCE = "Rise"
+var GLOW_ALPHA = 1f
+var TRAIL_LENGTH = 5
+var GLOW_PULSE = true
 
 fun Context.loadTheme() {
     val theme = THEMES.getValue(setting("theme"))
@@ -32,6 +41,15 @@ fun Context.loadTheme() {
     GLOW = setting("glow")
     GLOW_SIZE = when (setting("glowSize")) { "Small" -> 0.65f; "Large" -> 1.5f; else -> 1f }
     GLOW_TRAIL = on("glowTrail")
+    PRESS_SCALE = when (setting("pressScale")) { "Off" -> 1f; "Grow a lot" -> 1.07f; "Shrink" -> 0.96f; else -> 1.02f }
+    BOUNCE = when (setting("bounce")) { "None" -> 0f; "Soft" -> 1.5f; "Wobbly" -> 5f; else -> 3f }
+    SPEED = when (setting("animSpeed")) { "Slow" -> 1.7f; "Fast" -> 0.6f; else -> 1f }
+    PRESS_LIGHT = on("pressLight")
+    MENU_HAPTICS = on("menuHaptics")
+    ENTRANCE = setting("entrance")
+    GLOW_ALPHA = when (setting("glowBrightness")) { "Soft" -> 0.6f; "Bright" -> 1.5f; else -> 1f }
+    TRAIL_LENGTH = when (setting("trailLength")) { "Short" -> 3; "Long" -> 10; else -> 5 }
+    GLOW_PULSE = on("glowPulse")
 }
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -66,32 +84,39 @@ fun Context.pill(color: Int, radius: Int = 24) =
 fun View.tap(corner: Int = 24, onClick: () -> Unit) {
     setOnClickListener { onClick() }
     val light = TouchLight(context.dp(corner) * CORNER, ACCENT)
-    if (ANIMATE) foreground = light
+    if (ANIMATE && PRESS_LIGHT) foreground = light
     setOnTouchListener { v, e ->
         if (!ANIMATE) return@setOnTouchListener false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 light.moveTo(e.x, e.y)
                 light.show(true)
-                v.animate().scaleX(1.02f).scaleY(1.02f).setStartDelay(0).setDuration(140).start()
+                if (MENU_HAPTICS) v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                v.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE).setStartDelay(0).setDuration((140 * SPEED).toLong()).start()
             }
             MotionEvent.ACTION_MOVE -> light.moveTo(e.x, e.y)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 light.show(false)
                 v.animate().scaleX(1f).scaleY(1f).setStartDelay(0)
-                    .setInterpolator(OvershootInterpolator(3f)).setDuration(320).start()
+                    .setInterpolator(OvershootInterpolator(BOUNCE)).setDuration((320 * SPEED).toLong()).start()
             }
         }
         false
     }
 }
 
-/** Fade and slide up into place. */
+/** Arrives in the style chosen in Settings > Animations. */
 fun View.enter(order: Int = 0) {
-    if (!ANIMATE) return
+    if (!ANIMATE || ENTRANCE == "Off") return
     alpha = 0f
-    translationY = context.dp(18).toFloat()
-    animate().alpha(1f).translationY(0f).setStartDelay(order * 45L).setDuration(320)
+    when (ENTRANCE) {
+        "Slide in" -> translationX = -context.dp(36).toFloat()
+        "Zoom" -> { scaleX = 0.92f; scaleY = 0.92f }
+        "Fade" -> {}
+        else -> translationY = context.dp(18).toFloat()
+    }
+    animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
+        .setStartDelay((order * 45 * SPEED).toLong()).setDuration((320 * SPEED).toLong())
         .setInterpolator(DecelerateInterpolator()).withLayer().start()
 }
 

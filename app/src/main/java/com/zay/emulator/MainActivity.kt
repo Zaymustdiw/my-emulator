@@ -218,7 +218,11 @@ class MainActivity : ComponentActivity() {
         library.edit().putString("last", rom.name).apply()
         startActivity(Intent(this, GameActivity::class.java).putExtra("rom", rom.name))
         @Suppress("DEPRECATION")
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        when (setting("launchAnim")) {
+            "Slide" -> overridePendingTransition(android.R.anim.slide_in_left, android.R.anim.slide_out_right)
+            "None" -> overridePendingTransition(0, 0)
+            else -> overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
     }
     private var list: LinearLayout? = null
     private var tab = 0
@@ -400,7 +404,7 @@ class MainActivity : ComponentActivity() {
 
     private fun home() {
         val bar = LinearLayout(this).apply { isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(EditText(this).apply {
+        if (on("searchBar")) bar.addView(EditText(this).apply {
             hint = "Search games"
             setText(query)
             textSize = 15f
@@ -423,7 +427,7 @@ class MainActivity : ComponentActivity() {
             background = pill(CARD)
             tap { pick() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) })
-        bar.addView(ImageView(this).apply {
+        if (on("homeButtons")) bar.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_trophy)
             setColorFilter(LIGHT)
             contentDescription = "Trophies"
@@ -431,7 +435,7 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             tap { trophiesPage() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(10) })
-        bar.addView(ImageView(this).apply {
+        if (on("homeButtons")) bar.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_stats)
             setColorFilter(LIGHT)
             contentDescription = "Statistics"
@@ -642,7 +646,7 @@ class MainActivity : ComponentActivity() {
     private fun settingsPage() {
         val view = SettingsView(this) { key ->
             if (key == "theme") prefs().edit().putString("accent", "Theme").apply()
-            if (key == "reset" || SECTIONS.first { it.first == "Appearance" }.second.any { it.key == key } || key.startsWith("glow")) {
+            if (key == "reset" || SECTIONS.filter { it.first in listOf("Appearance", "Touch effects", "Animations") }.any { s -> s.second.any { it.key == key } }) {
                 loadTheme()
                 window.statusBarColor = BG
                 window.navigationBarColor = BG
