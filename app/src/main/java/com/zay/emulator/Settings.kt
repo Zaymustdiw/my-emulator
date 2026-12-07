@@ -100,6 +100,7 @@ val SECTIONS: List<Pair<String, List<Opt>>> = listOf(
         Opt("dsJit", "Fast CPU mode", ON_OFF, note = "melonDS only. Turn off if a game crashes"),
     ),
     "PSP" to listOf(
+        Opt("pspSpeed", "Speed mode", listOf("Balanced", "Fast", "Fastest"), "Fast", note = "Fast lowers costly graphics extras. Fastest also skips frames when the game falls behind. Applies the next time the game starts"),
         Opt("pspStick", "Left control", listOf("Analog stick", "D-pad"), note = "Which one the left pad acts as. A small button on the controls switches it while you play"),
         Opt("pspResolution", "Rendering resolution", listOf("1x", "2x", "3x", "4x"), "1x", note = "Sharper picture, but needs a strong phone. Applies the next time the game starts"),
         Opt("pspCpu", "CPU mode", listOf("JIT", "IR JIT", "Interpreter"), note = "JIT is fastest. Try IR JIT if a game crashes. Applies the next time the game starts"),

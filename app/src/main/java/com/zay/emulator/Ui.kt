@@ -130,3 +130,17 @@ fun Activity.smoothest() {
         .maxByOrNull { it.refreshRate } ?: return
     window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
 }
+
+/**
+ * Picks the screen mode that shows 60 frames a second evenly. A 90 Hz screen would show some frames twice as long as
+ * others, which looks like judder, so only multiples of 60 Hz are chosen (or the closest rate to 60 if none exists).
+ */
+fun Activity.matchGameRefresh() {
+    @Suppress("DEPRECATION")
+    val display = windowManager.defaultDisplay
+    val now = display.mode
+    val modes = display.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+    val even = modes.filter { Math.abs(it.refreshRate / 60f - Math.round(it.refreshRate / 60f)) < 0.02f }
+    val best = even.maxByOrNull { it.refreshRate } ?: modes.minByOrNull { Math.abs(it.refreshRate - 60f) } ?: return
+    window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+}

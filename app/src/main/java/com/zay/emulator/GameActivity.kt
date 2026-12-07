@@ -129,7 +129,7 @@ class GameActivity : ComponentActivity() {
                 else -> ViewportAlignment.CENTER
             }
             // Tight audio timing crackles when a DS game is struggling, so the faster modes use a larger buffer
-            preferLowLatencyAudio = on("lowLatency") && !(ds && setting("dsSpeed") != "Balanced")
+            preferLowLatencyAudio = on("lowLatency") && !psp && !(ds && setting("dsSpeed") != "Balanced")
             skipDuplicateFrames = on("duplicates")
             variables = coreVariables()
         }
@@ -137,7 +137,9 @@ class GameActivity : ComponentActivity() {
         lifecycle.addObserver(game)
         game.keepScreenOn = on("awake")
         // Keeps the CPU from throttling during long DS sessions (ignored by phones without support)
-        if (ds) runCatching { window.setSustainedPerformanceMode(true) }
+        if (ds || psp) runCatching { window.setSustainedPerformanceMode(true) }
+        // Keeps the picture evenly paced on phones with 90 Hz or adaptive screens
+        runCatching { matchGameRefresh() }
         soundOn = on("sound") && !on("startMuted")
         game.audioEnabled = soundOn
         applyBrightness()
@@ -255,7 +257,7 @@ class GameActivity : ComponentActivity() {
             if (running) {
                 seconds++
                 // A picture now and then, so the library has a preview even if the menu is never opened
-                if (on("coverArt") && seconds % (if (ds) 300 else 60) == 15) capture {}
+                if (on("coverArt") && seconds % (if (ds || psp) 300 else 60) == 15) capture {}
                 val sleep = setting("sleepTimer").substringBefore(' ').toIntOrNull()
                 if (sleep != null && seconds == sleep * 60) {
                     toast("Sleep timer finished")
@@ -385,17 +387,28 @@ class GameActivity : ComponentActivity() {
 
     private fun pspVariables(): Array<Variable> {
         val size = mapOf("1x" to "480x272", "2x" to "960x544", "3x" to "1440x816", "4x" to "1920x1088")
+        val mode = setting("pspSpeed")
+        val fast = mode != "Balanced"
+        val fastest = mode == "Fastest"
         return arrayOf(
             // The app draws with OpenGL ES, so the core must too
             Variable("ppsspp_backend", "opengl"),
             Variable("ppsspp_internal_resolution", size[setting("pspResolution")] ?: "480x272"),
             Variable("ppsspp_cpu_core", setting("pspCpu")),
             Variable("ppsspp_frameskip", setting("pspFrameskip").let { if (it == "0") "disabled" else it }),
-            Variable("ppsspp_auto_frameskip", if (on("pspAutoSkip")) "enabled" else "disabled"),
-            Variable("ppsspp_skip_buffer_effects", if (on("pspSkipEffects")) "enabled" else "disabled"),
+            Variable("ppsspp_auto_frameskip", if (on("pspAutoSkip") || fastest) "enabled" else "disabled"),
+            Variable("ppsspp_skip_buffer_effects", if (on("pspSkipEffects") || fastest) "enabled" else "disabled"),
             Variable("ppsspp_texture_filtering", setting("pspTexture")),
             Variable("ppsspp_button_preference", setting("pspConfirm")),
             Variable("ppsspp_fast_memory", "enabled"),
+            Variable("ppsspp_io_timing_method", "Fast"),
+            // 16x anisotropic filtering is the core's default and is very heavy on a phone GPU
+            Variable("ppsspp_texture_anisotropic_filtering", if (fast) "disabled" else "4x"),
+            Variable("ppsspp_depth_raster", when (mode) { "Fastest" -> "off"; "Fast" -> "low"; else -> "default" }),
+            Variable("ppsspp_lower_resolution_for_effects", when (mode) { "Fastest" -> "Aggressive"; "Fast" -> "Balanced"; else -> "disabled" }),
+            // Letting the GPU work one frame ahead evens out frame times
+            Variable("ppsspp_inflight_frames", if (fast) "Up to 2" else "Up to 1"),
+            Variable("ppsspp_texture_scaling_level", "disabled"),
         )
     }
 
