@@ -279,7 +279,7 @@ class MainActivity : ComponentActivity() {
             LinearLayout.LayoutParams(dp(logo), dp(logo)))
         header.addView(label("Lumière", if (wide) 18f else 26f, LIGHT),
             LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(if (wide) 8 else 14) })
-        header.addView(label("$version", 12f, MUTED).apply {
+        if (on("versionBadge")) header.addView(label("$version", 12f, MUTED).apply {
             background = pill(BG)
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
@@ -453,7 +453,10 @@ class MainActivity : ComponentActivity() {
         val target = list ?: return
         target.removeAllViews()
         var all = roms.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
-        if (setting("sort") == "Name") all = all.sortedBy { it.name.lowercase() }
+        when (setting("sort")) {
+            "Name" -> all = all.sortedBy { it.name.lowercase() }
+            "Most played" -> all = all.sortedByDescending { library.getLong("time.${it.name}", 0) }
+        }
         val pad = dp(if (setting("cards") == "Compact") 10 else 16)
         if (all.isEmpty()) {
             target.addView(emptyCard())

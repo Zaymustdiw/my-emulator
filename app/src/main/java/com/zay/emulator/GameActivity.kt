@@ -1,6 +1,7 @@
 package com.zay.emulator
 
 import android.graphics.Color
+import android.view.WindowManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -129,8 +130,9 @@ class GameActivity : ComponentActivity() {
         game.keepScreenOn = on("awake")
         // Keeps the CPU from throttling during long DS sessions (ignored by phones without support)
         if (ds) runCatching { window.setSustainedPerformanceMode(true) }
-        soundOn = on("sound")
+        soundOn = on("sound") && !on("startMuted")
         game.audioEnabled = soundOn
+        applyBrightness()
         pad = newPad()
 
         val bar = LinearLayout(this)
@@ -168,7 +170,7 @@ class GameActivity : ComponentActivity() {
             }
         }
 
-        rewindButton = tool(R.drawable.ic_rewind, "Rewind") { rewind(3) }.apply { visibility = if (rewindEnabled()) View.VISIBLE else View.GONE }
+        rewindButton = tool(R.drawable.ic_rewind, "Rewind") { rewind(setting("rewindStep").dropLast(1).toInt()) }.apply { visibility = if (rewindEnabled()) View.VISIBLE else View.GONE }
 
         val editBar = LinearLayout(this).apply { visibility = View.GONE }
         fun editTool(text: String, onClick: () -> Unit) = editBar.addView(label(text, 15f).apply {
@@ -204,6 +206,7 @@ class GameActivity : ComponentActivity() {
         }
         fpsLabel = label("", 12f, ACCENT).apply { setPadding(dp(10), dp(6), dp(10), dp(6)) }
         root.addView(fpsLabel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+        styleFps()
         lifecycleScope.launch {
             game.getGLRetroEvents().collect { if (it is GLRetroView.GLRetroEvents.FrameRendered) frames++ }
         }
@@ -244,7 +247,14 @@ class GameActivity : ComponentActivity() {
             if (running) {
                 seconds++
                 // A picture now and then, so the library has a preview even if the menu is never opened
-                if (seconds % (if (ds) 300 else 60) == 15) capture {}
+                if (on("coverArt") && seconds % (if (ds) 300 else 60) == 15) capture {}
+                val sleep = setting("sleepTimer").substringBefore(' ').toIntOrNull()
+                if (sleep != null && seconds == sleep * 60) {
+                    toast("Sleep timer finished")
+                    finish()
+                }
+                val nap = setting("breakReminder").substringBefore(' ').toIntOrNull()
+                if (nap != null && seconds > 0 && seconds % (nap * 60) == 0) toast("You have played for ${seconds / 60} minutes. Time for a stretch?")
                 val every = setting("autoEvery").substringBefore(' ').toIntOrNull()
                 if (rewindEnabled()) readState { state ->
                     history.addLast(state)
@@ -275,9 +285,26 @@ class GameActivity : ComponentActivity() {
     }
 
     /** Applies a setting changed from the in-game menu. */
+    private fun styleFps() {
+        fpsLabel.textSize = when (setting("fpsSize")) { "Small" -> 10f; "Large" -> 17f; else -> 12f }
+        (fpsLabel.layoutParams as? FrameLayout.LayoutParams)?.gravity = Gravity.TOP or when (setting("fpsPosition")) {
+            "Top centre" -> Gravity.CENTER_HORIZONTAL; "Top right" -> Gravity.END; else -> Gravity.START
+        }
+        fpsLabel.requestLayout()
+    }
+
+    private fun applyBrightness() {
+        val level = setting("brightness").removeSuffix("%").toIntOrNull()
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (level == null) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else level / 100f
+        }
+    }
+
     fun settingChanged(key: String) {
         game.keepScreenOn = on("awake")
-        soundOn = on("sound")
+        applyBrightness()
+        styleFps()
+        if (key == "sound") soundOn = on("sound")
         game.audioEnabled = soundOn && !(on("ffMute") && speed > 1)
         applyFilter()
         game.updateVariables(*coreVariables())
@@ -485,18 +512,20 @@ class GameActivity : ComponentActivity() {
 
     fun screenshot() {
         val shot = frame ?: return toast("Could not capture the screen")
-        val title = "Lumiere_${System.currentTimeMillis()}.png"
+        val jpeg = setting("shotFormat") == "JPEG"
+        val title = "Lumiere_${System.currentTimeMillis()}." + if (jpeg) "jpg" else "png"
+        val format = if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
         runCatching {
             if (Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, title)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.MIME_TYPE, if (jpeg) "image/jpeg" else "image/png")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Lumiere")
                 }
                 val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-                contentResolver.openOutputStream(uri)!!.use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                contentResolver.openOutputStream(uri)!!.use { shot.compress(format, 100, it) }
             } else {
-                File(getExternalFilesDir(null), title).outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                File(getExternalFilesDir(null), title).outputStream().use { shot.compress(format, 100, it) }
             }
         }.fold({ Trophies.count(this, "shots"); toast("Screenshot saved") }, { toast("Screenshot failed") })
     }
@@ -661,7 +690,7 @@ class GameActivity : ComponentActivity() {
     override fun onPause() {
         timer.removeCallbacks(tick)
         // The latest picture becomes the game's card art in the library
-        frame?.let { shot -> runCatching { file("cover.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
+        frame?.takeIf { on("coverArt") }?.let { shot -> runCatching { file("cover.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
         if (::game.isInitialized && startedAt > 0) {
             val times = getSharedPreferences("library", MODE_PRIVATE)
             val total = times.getLong("time.$name", 0) + (SystemClock.elapsedRealtime() - startedAt) / 1000

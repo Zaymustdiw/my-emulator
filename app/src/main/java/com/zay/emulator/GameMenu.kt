@@ -308,7 +308,10 @@ class GameMenu(private val activity: GameActivity) : FrameLayout(activity) {
             }
         })
         tap(18) {
-            if (file.exists()) { activity.loadState(file); close() }
+            if (file.exists()) {
+                if (context.on("confirmLoad")) ask("Load $title?", "Your current progress is replaced.", "Load") { activity.loadState(file); close() }
+                else { activity.loadState(file); close() }
+            }
             else Toast.makeText(context, "That slot is empty", Toast.LENGTH_SHORT).show()
         }
     }
